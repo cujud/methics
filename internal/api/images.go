@@ -22,11 +22,10 @@ import (
 // Penyimpanan foto wajah di object storage S3 (Garage).
 //
 // Matching hanya memakai embedding; foto disimpan untuk tiga keperluan:
-// enrollment ulang otomatis saat model diganti, peninjauan scan "Perlu
-// ditinjau", dan audit/sanggahan. Gambar tidak pernah masuk MongoDB; MongoDB
-// hanya menyimpan kunci objeknya di field image_key (face_templates dan
-// scan_events). Bila storage tidak dikonfigurasi atau sedang mati, enrollment
-// dan scan tetap berjalan tanpa foto.
+// enrollment, peninjauan scan "Perlu ditinjau", dan audit/sanggahan. Gambar
+// tidak pernah masuk MongoDB; MongoDB hanya menyimpan kunci objek foto pada
+// face_images dan scan_events. Status enrollment dan embedding dimiliki
+// methics-face. Bila storage tidak aktif, foto tidak disimpan.
 
 // ImageStore adalah operasi object storage yang dipakai server.
 type ImageStore interface {
@@ -113,7 +112,7 @@ func (s *Server) deleteImage(ctx context.Context, key string) {
 	}
 }
 
-// enrollmentKeys mengembalikan semua kunci foto enrollment pada template:
+// enrollmentKeys mengembalikan semua kunci foto enrollment:
 // image_keys (enrollment multi-foto) ditambah image_key lama bila berbeda.
 func enrollmentKeys(primary string, all []string) []string {
 	keys := append([]string(nil), all...)
@@ -124,7 +123,7 @@ func enrollmentKeys(primary string, all []string) []string {
 }
 
 // storeEnrollmentImages menyimpan semua foto enrollment, mencatat kuncinya di
-// template (image_keys = semua foto, image_key = foto pertama untuk tombol
+// metadata foto (image_keys = semua foto, image_key = foto pertama untuk tombol
 // "Lihat foto"), lalu menghapus foto enrollment lama. Foto yang gagal
 // diunggah dilewati; bila semuanya gagal, foto lama dibiarkan.
 func (s *Server) storeEnrollmentImages(ctx context.Context, studentID string, images []EnrollImage) []string {
@@ -135,7 +134,7 @@ func (s *Server) storeEnrollmentImages(ctx context.Context, studentID string, im
 		ImageKey  string   `bson:"image_key"`
 		ImageKeys []string `bson:"image_keys"`
 	}
-	_ = s.db.Collection("face_templates").FindOne(ctx, bson.M{"student_id": studentID},
+	_ = s.db.Collection("face_images").FindOne(ctx, bson.M{"student_id": studentID},
 		options.FindOne().SetProjection(bson.M{"image_key": 1, "image_keys": 1})).Decode(&previous)
 
 	// Unggah paralel: tiap foto dibatasi 3 detik, jadi 6 foto tetap selesai
@@ -161,7 +160,7 @@ func (s *Server) storeEnrollmentImages(ctx context.Context, studentID string, im
 	if len(keys) == 0 {
 		return nil
 	}
-	_, err := s.db.Collection("face_templates").UpdateOne(ctx, bson.M{"student_id": studentID},
+	_, err := s.db.Collection("face_images").UpdateOne(ctx, bson.M{"student_id": studentID},
 		bson.M{"$set": bson.M{"image_key": keys[0], "image_keys": keys}})
 	if err != nil {
 		log.Printf("image storage: simpan image_keys %s gagal: %v", studentID, err)
@@ -202,7 +201,7 @@ func (s *Server) authorizeImage(ctx context.Context, user principal, key string)
 		var template struct {
 			StudentID string `bson:"student_id"`
 		}
-		if err := s.db.Collection("face_templates").FindOne(ctx,
+		if err := s.db.Collection("face_images").FindOne(ctx,
 			bson.M{"$or": bson.A{bson.M{"image_key": key}, bson.M{"image_keys": key}}}).Decode(&template); err != nil {
 			return ErrImageNotFound
 		}

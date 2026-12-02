@@ -116,7 +116,7 @@ reverse proxy dan infrastruktur deployment.
 | Route | Isi | Akses |
 | --- | --- | --- |
 | `/` | ringkasan absensi hari ini, status perangkat & face service | staf |
-| `/mahasiswa` | roster, pendaftaran & penghapusan mahasiswa, enrollment wajah 1–6 foto langsung dari kamera perangkat, lihat foto enrollment | staf (aksi tulis: administrator) |
+| `/mahasiswa` | roster, pendaftaran & penghapusan mahasiswa, enrollment wajah dengan rekaman video 10 detik dari kamera perangkat, lihat foto preview enrollment | staf (aksi tulis: administrator) |
 | `/kelas` | kehadiran dan enrollment per kelas; tambah/hapus kelas | staf (pengelolaan kelas: administrator dan dosen) |
 | `/laporan` | rekap status scan hari ini, kehadiran per kelas, 50 scan terbaru, cetak | staf |
 | `/logs` | log pemindaian seluruh waktu (200 terbaru) dengan filter status, kelas, pencarian, dan tautan foto capture | staf |
@@ -147,12 +147,9 @@ dan disegarkan oleh htmx dari `/partials/*` (bukan SPA/JSON render).
 | `DEVICE_TOKEN` | — | **wajib**, ≥ 32 karakter; bearer + kunci HMAC perangkat |
 | `MONGODB_URI` | — | **wajib**; koneksi MongoDB produksi dengan autentikasi/TLS sesuai topologi |
 | `MONGODB_DATABASE` | `attendance` | nama database (dibuat otomatis saat pertama ditulisi) |
-| `FACE_SERVICE_URL` | `http://127.0.0.1:8000` | base URL Face Recognition Service internal (implementasi/deployment: [repository methics-face](https://git.algorithmics.web.id/hutao/methics-face)) |
-| `FACE_SIM_THRESHOLD` | `0.45` | ambang cosine similarity untuk menyatakan wajah cocok |
-| `FACE_POSE_THRESHOLD` | `0.30` | ambang kemiripan antar-foto dalam satu enrollment (1–6 pose) |
-| `SCAN_MIN_MATCH_FRAMES` | `2` | frame scan yang harus cocok dengan mahasiswa yang sama agar langsung Hadir |
-| `FACE_SERVICE_TIMEOUT_SECONDS` | `15` | batas waktu `/embed`; enrollment dihitung per gelombang inferensi (maks. 2 foto paralel; 6 foto = hingga 45 detik) |
-| `FACE_SERVICE_TOKEN` | — | **wajib**, ≥ 32 karakter, sama di Go dan Face Recognition Service; layanan menolak request tanpa bearer valid |
+| `FACE_SERVICE_URL` | `http://127.0.0.1:8000` | base URL methics-face (implementasi/deployment: [repository methics-face](https://git.algorithmics.web.id/hutao/methics-face)); API kontrak di [`methics-face/docs/web-service.md`](methics-face/docs/web-service.md) |
+| `SCAN_MIN_MATCH_FRAMES` | `2` | jumlah hasil `/identify` berstatus `match` untuk NIM yang sama agar scan langsung Hadir (kecuali liveness perangkat lolos) |
+| `FACE_SERVICE_TOKEN` | — | **wajib**, ≥ 32 karakter, sama di Go dan methics-face; dipakai untuk endpoint yang memerlukan autentikasi (`/health` tidak memerlukan token) |
 | `FACE_SERVICE_BIND_ADDRESS` | `127.0.0.1` | opsional, untuk pengaturan binding deployment Face Recognition Service bila memakai variabel bersama; bukan konfigurasi yang dibaca aplikasi Go |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET` | kosong, `garage`, kosong | object storage S3 (Garage) untuk foto wajah; kosong = foto tidak disimpan |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | kosong | kunci Garage khusus bucket (bukan kunci admin) |
@@ -172,10 +169,9 @@ diisi. `BOOTSTRAP_RESET_PASSWORDS=true` tidak didukung. Hapus secret bootstrap
 setelah akun terbentuk. Templat lengkap ada di
 [.env.example](.env.example).
 
-Ambang deteksi (`CONF_THRESHOLD`) dan pilihan model diatur di Face Recognition
-Service; lihat konfigurasi pada [repository layanan](https://git.algorithmics.web.id/hutao/methics-face).
-Ambang pencocokan wajah (`FACE_SIM_THRESHOLD`) diatur di Go karena pencocokan
-dilakukan oleh Go.
+Ambang deteksi, pengenalan, dan pemilihan model diatur di methics-face.
+Go tidak menerima atau menyimpan embedding; pendaftaran dan identifikasi
+dilakukan melalui API methics-face.
 
 ## Keamanan akun staf
 
@@ -237,8 +233,9 @@ wajah cocok dengan pemilik NIM.
    `POST /absen` (multipart: `d`, `w`, `c`, `nim`, `image`×1–3, header
    `X-CSRF-Token`). Kode QR diperiksa ulang.
 4. `api.QRCheckIn`: NIM 9 digit → batas 6 percobaan/10 menit per NIM →
-   mahasiswa & template wajah → `matchFrames` + `decideFrames` (1:N, sama
-   dengan scan perangkat) → `qrDecision`:
+   mahasiswa & status enrollment dari `/subjects/{nim}` → `matchFrames` +
+   `decideFrames` (hasil `/identify`, sama dengan scan perangkat) →
+   `qrDecision`:
 
 | Kondisi | Status | `result` | Dicatat |
 | --- | --- | --- | --- |
@@ -320,12 +317,13 @@ nama bila belum ada foto.
 
 Face Recognition Service dikembangkan dan di-deploy dari repository
 [hutao/methics-face](https://git.algorithmics.web.id/hutao/methics-face), bukan
-dari folder dalam repository ini. Service bersifat **stateless**: Go memanggil
-`POST /register` satu request per foto secara paralel saat enrollment dan
-`POST /embed` saat scan, lalu Go sendiri menyimpan embedding ke MongoDB dan
-mencocokkannya dengan cosine similarity terhadap semua pose. Dashboard dan
-perangkat ESP32 hanya memakai API Go; service Python harus tetap berada di
-jaringan internal dan memakai `FACE_SERVICE_TOKEN` yang sama dengan Go.
+dari folder dalam repository ini. Service memiliki database sendiri dan menyimpan NIM serta embedding wajah.
+Enrollment utama dari halaman Mahasiswa mengirim video 10 detik ke
+`POST /register`; endpoint foto `POST /register-image` tetap tersedia sebagai
+alternatif untuk integrasi API. Identifikasi memakai `POST /identify`, sedangkan
+status dan penghapusan subjek memakai `/subjects/{nim}`. Dashboard dan perangkat
+ESP32 hanya memakai API Go; methics-face harus tetap berada di jaringan internal
+dan memakai `FACE_SERVICE_TOKEN` yang sama dengan Go.
 
 Detail kontrak Go ada di [integrasi Face Recognition Service](#integrasi-face-recognition-service).
 Instruksi source, konfigurasi runtime, build, dan deployment Python ada di
@@ -333,11 +331,11 @@ Instruksi source, konfigurasi runtime, build, dan deployment Python ada di
 
 ## Penyimpanan foto (Garage)
 
-Opsional. Bila `S3_*` diisi, Go menyimpan foto enrollment dan foto capture
-scan di bucket Garage privat; MongoDB hanya menyimpan kuncinya. Foto dipakai
-untuk peninjauan, audit, dan enrollment ulang saat model diganti — pencocokan
-tetap memakai embedding. Foto enrollment bisa dibuka dari tombol **Lihat
-foto** di halaman Mahasiswa; foto scan dari kolom **Foto** di halaman Log.
+Opsional. Bila `S3_*` diisi, Go menyimpan foto preview enrollment dan foto
+capture scan di bucket Garage privat; MongoDB hanya menyimpan kuncinya. Foto
+dipakai untuk peninjauan dan audit — pencocokan tetap memakai embedding.
+Preview enrollment bisa dibuka dari tombol **Lihat foto** di halaman Mahasiswa;
+foto scan dari kolom **Foto** di halaman Log.
 Foto scan dihapus otomatis setelah
 `IMAGE_RETENTION_DAYS`/`IMAGE_REVIEW_RETENTION_DAYS`. Bila Garage mati,
 absensi tetap berjalan tanpa foto.
@@ -454,11 +452,10 @@ dibatasi. Terapkan langkah-langkah hardening berikut sebelum layanan digunakan:
 | Login `429` | lebih dari 10 percobaan dari IP yang sama dalam 5 menit; tunggu |
 | Semua pengguna ter-logout | server di-restart (session in-memory) |
 | "Verifikasi Python" offline | face service belum berjalan, model belum selesai dimuat, atau `FACE_SERVICE_URL` salah (default port `8000`) |
-| Enrollment: "Tidak ada wajah yang terdeteksi (foto ke-N)" | foto ke-N buram/terlalu gelap/wajah terlalu kecil; ganti foto itu |
-| Enrollment: "Wajah (foto ke-N) tidak cocok dengan foto pertama" | foto ke-N orang lain, atau pose terlalu ekstrem (> ~45°); kurangi sudut atau buang foto itu (ambang `FACE_POSE_THRESHOLD`) |
-| Enrollment banyak foto gagal / notifikasi hilang | Go menyimpan semua embedding sekaligus hanya setelah seluruh foto berhasil; satu foto gagal membatalkan batch. Saat request bermasalah, UI sekarang menampilkan indikator/toast. Periksa log Go `enrollment … gagal (N foto, durasi)` dan log Python `Registration request received` / `Registration completed` untuk memastikan tiap request sampai ke Face Service. Jika koneksi terputus, muat ulang roster untuk memeriksa status template sebelum mencoba lagi. |
-| Enrollment: "Wajah … sudah terdaftar atas NIM …" | wajah mirip (≥ `FACE_SIM_THRESHOLD`) dengan template mahasiswa lain |
-| Enrollment / scan: `face_service_error` setelah memperbarui Face Recognition Service | Pastikan versi layanan masih mendukung kontrak `/health`, `/embed`, dan `/register` yang dipakai Go; lihat [integrasi Face Recognition Service](#integrasi-face-recognition-service) dan [repository layanan](https://git.algorithmics.web.id/hutao/methics-face) |
+| Enrollment video: wajah tidak terdeteksi/kualitas rendah | pastikan wajah terlihat sejak awal, cukup dekat, terang, dan bergerak perlahan; rekam ulang |
+| Enrollment foto API alternatif: foto tidak valid/tidak konsisten | periksa `reason`/`image_issues` dari methics-face dan ganti foto yang disebut |
+| Enrollment: wajah mirip dengan NIM lain | periksa apakah data mahasiswa benar; jika operator memastikan mereka kembar, konfirmasi retry yang ditawarkan UI |
+| Enrollment / scan: `face_service_error` | periksa `FACE_SERVICE_URL`, token, kesehatan model dan field `database` pada `/health`; lihat [kontrak API](methics-face/docs/web-service.md) dan [repository layanan](https://git.algorithmics.web.id/hutao/methics-face) |
 | Perangkat "offline" | tidak ada ping/scan dalam 2 menit; lihat [panduan perangkat](#perangkat-firmware) §8 |
 | Log: `image storage: PERINGATAN bucket … belum bisa diakses` | Garage tidak terjangkau dari server Go, bucket belum dibuat, atau `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` salah |
 | Kolom Foto di Log berisi `-` | penyimpanan foto nonaktif, unggah gagal (lihat log `image storage: upload … gagal`), scan dibuat sebelum `S3_*` diisi/server di-restart, atau foto sudah lewat retensi |
@@ -514,9 +511,9 @@ produksi ke Git.
 - Login staf berbasis session, role administrator/dosen, CSRF, rate limit
   login, dan pembatasan data dosen menurut kelas.
 - Dashboard, roster mahasiswa, kelas, laporan, log scan, pengelolaan akun
-  dosen, dan enrollment 1–6 foto per mahasiswa.
-- Backend Go memanggil Python untuk embedding; Go menyimpan template ke
-  MongoDB dan melakukan pencocokan cosine.
+  dosen, dan enrollment video per mahasiswa.
+- Backend Go meneruskan enrollment dan identifikasi ke methics-face; database
+  biometric dan pencocokan 1:N dikelola service tersebut.
 - Perangkat mengirim scan multi-frame dengan bearer token dan HMAC-SHA256.
   Heartbeat menggunakan bearer token.
 - Foto enrollment dan bukti scan dapat disimpan secara opsional di Garage
@@ -539,12 +536,12 @@ produksi ke Git.
 Alur request utama:
 
 1. Staf masuk melalui backend Go dan memakai dashboard HTML/htmx.
-2. Administrator mendaftarkan mahasiswa dan mengambil foto enrollment; Go
-   meneruskan foto ke Face Recognition Service `/register`.
+2. Administrator merekam video enrollment 10 detik; Go meneruskan NIM dan video
+   ke methics-face `/register`, lalu menyimpan satu frame preview untuk audit.
 3. ESP32 utama mengambil frame dari ESP32-CAM melalui UART dan mengirim scan
    bertanda tangan ke Go.
-4. Go meneruskan frame ke Face Recognition Service `/embed`, membandingkan embedding dengan
-   template di MongoDB, lalu menyimpan hasil scan.
+4. Go meneruskan frame ke methics-face `/identify`, mencocokkan NIM hasil
+   layanan dengan data mahasiswa lokal, lalu menyimpan hasil scan.
 
 #### Perangkat dan Commissioning
 
@@ -681,7 +678,7 @@ Semua error dari `/api/v1/*` berbentuk:
 | 400 | `stale_capture` | `captured_at` bukan RFC3339 atau > ±5 menit |
 | 400 | `invalid_liveness` | `liveness_passed` bukan `true`/`false` |
 | 403 | `unknown_device` | `device_id` tidak ada di koleksi `devices` |
-| 502 | `face_service_error` | face service gagal/timeout (`FACE_SERVICE_TIMEOUT_SECONDS`, default 15 detik) |
+| 502 | `face_service_error` | methics-face gagal, timeout, atau tidak dapat dihubungi |
 | 404 | `image_not_found`, `image_storage_disabled` | foto tidak tercatat/sudah dihapus, atau `S3_*` kosong |
 | 502 | `image_storage_error` | Garage tidak dapat dihubungi saat mengambil foto |
 | 500 | `database_error`, `enroll_error` | kegagalan internal |
@@ -824,8 +821,9 @@ Error: `400 invalid_json | missing_fields | invalid_nim | invalid_class`, `409 s
 
 ##### `DELETE /api/v1/students/{nim}` — administrator + CSRF
 
-Menghapus mahasiswa **beserta** template wajah, foto enrollment & foto scan di
-Garage, seluruh event scan, dan relasi `class_students`. Tidak bisa dibatalkan.
+Menghapus mahasiswa beserta subjek wajah di methics-face, foto enrollment &
+foto scan di Garage, seluruh event scan, dan relasi `class_students`. Tidak
+bisa dibatalkan.
 Respons `200`: `{"nim":"241011001","name":"Alya Putri","deleted":true}`.
 Error: `403 forbidden`, `404 student_not_found`.
 
@@ -847,19 +845,14 @@ setelah restart.
 
 `multipart/form-data` dengan **1–6** file pada field `images` (field `image`
 tetap diterima; ≤ 8 MiB per foto). Pose yang disarankan: depan, kiri,
-kanan, atas, bawah, senyum. Go mengirim satu request `POST /register` per
-foto secara paralel (face service membatasi dua inferensi bersamaan), lalu
-memastikan tiap foto berisi wajah, semua foto adalah orang yang sama, dan
-wajahnya belum terdaftar atas NIM lain. Go menyimpan semua embedding 512-d ke
-satu dokumen `face_templates` sesuai urutan unggahan (enrollment ulang
-mengganti semua pose lama).
+kanan, atas, bawah, senyum. Go mengirim NIM dan semua foto dalam satu request
+ke `/register-image`; methics-face memvalidasi serta menyimpan embedding.
+Status `possible_duplicate` dapat dikonfirmasi operator sebagai kembar lewat
+dialog UI, yang mengirim retry dengan `confirm_twin_of`.
 
-Enrollment bersifat all-or-nothing: bila satu request foto gagal, template
-MongoDB tidak diperbarui. Face service hanya menghasilkan embedding; Go yang
-menyimpan template. Respons fragment menampilkan toast dan pesan inline, serta
-indikator selama unggahan/pemrosesan. Jika koneksi terputus atau server
-mengembalikan error tanpa fragment, UI meminta operator memuat ulang roster
-untuk memeriksa apakah template aktif sebelum mencoba ulang.
+Respons fragment menampilkan toast dan pesan inline, serta indikator selama
+unggahan/pemrosesan. Status enrollment dibaca dari methics-face, sedangkan Go
+hanya menyimpan metadata foto audit opsional di `face_images`.
 
 ```bash
 curl -b cookie.txt -H "X-CSRF-Token: <token>" \
@@ -874,8 +867,7 @@ Respons `201`:
   "nim": "241011001",
   "faceEnrolled": true,
   "result": {
-    "studentId": "student-241011001", "templateCount": 3, "dimension": 512,
-    "detectionConfidences": [0.93, 0.91, 0.9], "processingTimeMs": 412.7,
+    "status": "registered", "numEmbeddings": 8, "processingTimeMs": 412.7,
     "imageStored": true,
     "imageUrls": [
       "/api/v1/images/enroll/student-241011001/20261028T080000Z-3f9a1c2b4d5e.jpg",
@@ -888,7 +880,7 @@ Respons `201`:
 
 `imageStored`/`imageUrls` hanya muncul bila penyimpanan foto aktif. Gagal
 menyimpan foto (Garage mati) **tidak** menggagalkan enrollment:
-`imageStored: false`, template tetap tersimpan.
+`imageStored: false`, enrollment methics-face tetap tersimpan.
 
 Error (pesan menyebut nomor foto bila relevan, mis. "foto ke-2"):
 
@@ -897,8 +889,8 @@ Error (pesan menyebut nomor foto bila relevan, mis. "foto ke-2"):
 | 400 | `invalid_image` | tidak ada foto, lebih dari 6 foto, foto > 8 MiB, atau tidak bisa di-decode |
 | 404 | `student_not_found` | NIM tidak ada |
 | 422 | `no_face` | salah satu foto tidak berisi wajah |
-| 422 | `inconsistent_faces` | salah satu foto bukan orang yang sama (kemiripan dengan foto pertama dan rata-rata foto lain < `FACE_POSE_THRESHOLD`, default 0.30) |
-| 409 | `face_already_enrolled` | wajah sudah terdaftar atas NIM lain |
+| 422 | `inconsistent_faces` / `face_registration_failed` | alasan enrollment ditolak oleh methics-face |
+| 409 | `face_already_enrolled` | wajah mirip dengan NIM lain; jika kembar, konfirmasi retry yang ditawarkan UI |
 | 502 | `face_service_error` | face service mati, model belum siap, atau timeout |
 
 ##### `POST /api/v1/scans` — perangkat
@@ -923,18 +915,18 @@ Pesan HMAC = enam baris digabung `\n`, kunci = `DEVICE_TOKEN`:
 
 Urutan validasi: token → frame → `device_id` → `captured_at` (±5 menit) →
 `liveness_passed` → HMAC & `X-Device-Timestamp` (±2 menit) → perangkat
-terdaftar → kelas ada (bila `class_id` diisi) → tiap frame ke face service
-`POST /embed` → pencocokan cosine similarity di Go terhadap semua pose
-`face_templates` (ambang `FACE_SIM_THRESHOLD`, default 0.45). Go berhenti
-memproses frame begitu satu mahasiswa cocok di `SCAN_MIN_MATCH_FRAMES`
-(default 2) frame. Frame tanpa wajah atau rusak dilewati.
+terdaftar → kelas ada (bila `class_id` diisi) → tiap frame ke methics-face
+`POST /identify`. Go berhenti memproses frame begitu satu NIM berstatus `match`
+tercapai di `SCAN_MIN_MATCH_FRAMES` (default 2) frame. Frame tanpa wajah atau
+rusak dilewati; hasil `twin`/`ambiguous` membutuhkan tinjauan dan tidak
+mencatat mahasiswa sebagai hadir.
 
 Penentuan status (mahasiswa dengan frame cocok terbanyak menang):
 
 | Kondisi | `status` | `result` | `reviewReason` |
 | --- | --- | --- | --- |
 | tidak ada wajah di semua frame | `Ditolak` | `wajah_tidak_terdeteksi` | "Wajah tidak terdeteksi pada 4 frame." |
-| ada wajah, kemiripan < ambang / belum ada template | `Ditolak` | `tidak_terdaftar` | "Wajah tidak terdaftar (kemiripan tertinggi 0.31 < 0.45)." |
+| methics-face mengembalikan `no_match` | `Ditolak` | `tidak_terdaftar` | "Wajah tidak dikenali." |
 | cocok, `class_id` diisi dan mahasiswa bukan anggotanya | `Perlu ditinjau` | `perlu_ditinjau` | Mahasiswa terverifikasi tetapi bukan anggota kelas pada perangkat. |
 | cocok di ≥ `SCAN_MIN_MATCH_FRAMES` frame, atau `liveness_passed=true` | `Hadir` | `hadir` | — |
 | cocok di kurang dari `SCAN_MIN_MATCH_FRAMES` frame | `Perlu ditinjau` | `perlu_ditinjau` | "Wajah cocok di 1 dari 4 frame; minimal 2 frame agar langsung hadir." |
@@ -978,7 +970,7 @@ dicatat di log; event tetap disimpan tanpa foto.
 
 Mengalirkan foto enrollment (`enroll/...`) atau scan (`scans/...`) dari
 Garage lewat Go; browser tidak pernah mengakses Garage langsung. Kunci harus
-tercatat di `face_templates.image_key` atau `scan_events.image_key`.
+tercatat di `face_images.image_key` atau `scan_events.image_key`.
 Administrator boleh melihat semua foto; dosen hanya foto dari kelasnya.
 Error: `401`, `403 forbidden`, `404 image_not_found` (termasuk foto yang sudah
 dihapus karena retensi), `404 image_storage_disabled`, `502 image_storage_error`.
@@ -1018,7 +1010,7 @@ Filter `class` dari dosen yang bukan kelasnya menghasilkan data kosong.
 | `GET /partials/mahasiswa?q=&class=` | tabel roster (+ ringkasan via `hx-swap-oob`) | staf | `load, every 15s`, ketik, ganti filter, event `roster-changed` |
 | `GET /partials/mahasiswa/form` | form dialog pendaftaran | administrator | sekali saat halaman dimuat |
 | `POST /partials/mahasiswa/students` | tambah mahasiswa (form-urlencoded `name`, `nim`, `classId`); dialog tetap terbuka sampai roster memuat mahasiswa baru | administrator | — |
-| `POST /partials/mahasiswa/{nim}/face-template` | enrollment / enrollment ulang wajah (multipart `images`, 1–6 foto dari kamera browser; filter `q`/`class` diteruskan sebagai query) | administrator | — |
+| `POST /partials/mahasiswa/{nim}/face-template` | enrollment / enrollment ulang wajah (multipart `video` WebM/MP4 ±10 detik, preview JPEG opsional; filter `q`/`class` diteruskan sebagai query) | administrator | — |
 | `DELETE /partials/mahasiswa/{nim}` | hapus mahasiswa + data wajah, foto, riwayat scan (konfirmasi `hx-confirm`; `q`/`class` lewat `hx-include`) → roster | administrator | — |
 | `GET /partials/akses/staff` | form buat dosen + tabel akun staf | administrator | sekali saat halaman `/akses` dimuat |
 | `POST /partials/akses/lecturers` | buat akun dosen (form `username`, `displayName`, `password`, `classIds` berulang) → fragment akun | administrator | — |
@@ -1048,10 +1040,13 @@ Konvensi:
   meminta izin langsung ketika tombol Enroll wajah ditekan (aksi pengguna);
   browser tetap memerlukan persetujuan dan dapat mengingat izin per-origin.
   Dialog enrollment menyediakan pilihan perangkat jika lebih dari satu kamera
-  tersedia, lalu mengirim 1–6 foto JPEG langsung sebagai satu request
-  multipart eksplisit ke endpoint yang sama. UI menunggu respons dan
-  refresh roster, serta mempertahankan foto jika request gagal agar dapat
-  dicoba ulang. Jika izin tidak muncul, periksa izin kamera browser dan
+  tersedia, lalu merekam video 10 detik WebM/MP4 di bawah 8 MB dan mengirimnya
+  sebagai satu request multipart ke `/register`. Wajah harus terlihat sejak
+  awal; operator meminta mahasiswa perlahan menoleh ke kiri, kanan, atas, dan
+  bawah dengan cahaya dan jarak yang mendekati kamera ESP32-CAM. UI menunggu
+  respons dan refresh roster, serta mempertahankan rekaman
+  jika request gagal agar dapat dicoba ulang. Satu frame JPEG disimpan hanya
+  sebagai preview audit opsional. Jika izin tidak muncul, periksa izin kamera browser dan
   `Permissions-Policy` pada server/proxy. Kamera browser memerlukan HTTPS
   dengan sertifikat valid (localhost diizinkan untuk pengembangan).
 - **Hapus** memakai `hx-confirm` (dialog konfirmasi browser) sebelum request
@@ -1134,7 +1129,7 @@ API.
 | Foto wajah | `internal/api/images.go`, `internal/storage/s3.go` | unggah/stream/retensi foto di Garage (S3 SigV4, pustaka standar) |
 | Tampilan | `views/` | `layouts/base.html`, `pages/*`, `fragments/*` |
 | Aset statis | `static/` | `css/`, `js/app.js`, `js/lib/ui.js`, vendor lokal |
-| Face Recognition Service | [repository methics-face](https://git.algorithmics.web.id/hutao/methics-face) | Python stateless; kontrak `/health`, `/embed` (1 foto), dan `/register`; Go mengirim enrollment satu request per foto secara paralel |
+| methics-face | [repository methics-face](https://git.algorithmics.web.id/hutao/methics-face) | service dengan database biometrik sendiri; Go memakai `/health`, `/identify`, `/register`, `/register-image` (alternatif foto), dan `/subjects/{nim}` |
 | Firmware | `devices/` | `esp32_scanner` (perangkat absensi → `/api/v1/scans`, `/devices/ping`), `esp32cam_uart` (kamera via UART); firmware lain hanya untuk commissioning |
 
 Vendor frontend di-host lokal dan versi-terpin: htmx 2.0.11, Lucide 1.59.0,
@@ -1162,8 +1157,8 @@ DOM); ikon Lucide disegarkan setelah swap fragment.
 ```text
 HC-SR04 → ESP32 ──UART "ON", "CAP"×4 (±2 s), "OFF"──► ESP32-CAM (stream) ──JPEG + CRC32──► ESP32
 ESP32 ──POST /api/v1/scans (1–6 frame, bearer DEVICE_TOKEN + HMAC + timestamp)──► Go (scan.go)
-                                                                       ├── Python /embed per frame → embedding
-                                                                       ├── Go: cosine vs semua pose; ≥ 2 frame cocok → Hadir
+                                                                       ├── methics-face /identify per frame → NIM/status
+                                                                       ├── Go: agregasi hasil match; ≥ 2 frame → Hadir
                                                                        ├── kelas: CLASS_ID perangkat, atau kelas mahasiswa (kosong)
                                                                        ├── Garage: scans/... (opsional, maks 3 s)
                                                                        ├── MongoDB: scan_events (+ image_key)
@@ -1182,18 +1177,19 @@ Dashboard menganggap perangkat online bila `last_seen` < 2 menit.
 ##### Enrollment wajah (admin)
 
 ```text
-Admin ──kamera browser (HTTPS) → 1–6 foto pose ──POST /partials/mahasiswa/{nim}/face-template──► Go
-                                                                   ├── Python /register → embedding per foto
-                                                                   ├── Go: cek tiap foto ada wajah, satu orang, belum terdaftar di NIM lain
-                                                                   ├── MongoDB: face_templates.encodings (1–6 vektor)
+Admin ──kamera browser (HTTPS) → video 10 detik ──POST /partials/mahasiswa/{nim}/face-template──► Go
+                                                                   ├── methics-face /register → simpan embedding di DB-nya
+                                                                   ├── Go: status enrollment dari /subjects/{nim}
+                                                                   ├── MongoDB: face_images (referensi foto audit saja)
                                                                    └── Garage: enroll/... per foto (opsional; foto lama dihapus)
 ```
 
 ##### Administrasi (administrator)
 
 ```text
-Admin ──DELETE /partials/mahasiswa/{nim} (hx-confirm)──► Go ──► Garage: hapus foto enroll/ & scans/ mahasiswa itu
-                                                         └──► MongoDB: hapus scan_events, face_templates, class_students, students
+Admin ──DELETE /partials/mahasiswa/{nim} (hx-confirm)──► Go ──► methics-face: DELETE /subjects/{nim}
+                                                         ├──► Garage: hapus foto enroll/ & scans/ mahasiswa itu
+                                                         └──► MongoDB: hapus scan_events, face_images, class_students, students
 Admin ──POST /partials/akses/lecturers──► Go: validasi username/password/kelas ──► MongoDB: users (role dosen, bcrypt)
 Admin ──DELETE /partials/akses/staff/{id}──► Go: hanya role dosen ──► MongoDB: hapus users (sesi dosen langsung tidak berlaku)
 ```
@@ -1231,27 +1227,24 @@ HMAC ada di `bagian Kontrak API`.
   aplikasi mobile resmi), `/api/v1` sudah menjadi jalur JSON yang stabil —
   pemisahan bisa dilakukan saat itu, dengan alasan konkret, bukan sekarang.
 
-##### ADR-2 — Inference wajah di Python, penyimpanan & pencocokan di Go (Diterima, direvisi 28 Okt 2026)
+##### ADR-2 — Database dan pencocokan wajah dimiliki methics-face (Diterima, 2 Des 2026)
 
 - **Keputusan**: model deteksi & embedding wajah dijalankan oleh Face
   Recognition Service Python (source dan deployment di
   [repository methics-face](https://git.algorithmics.web.id/hutao/methics-face)).
-  Go memvalidasi perangkat/role, memanggil `POST /embed`
-  (scan) dan `POST /register` (satu request per pose secara paralel saat
-  enrollment), menyimpan embedding, dan mencocokkannya. Revisi 28 Okt:
-  `/detect` dihapus dari Python; satu mahasiswa kini punya beberapa embedding
-  pose dan skornya adalah pose terbaik.
-  Enrollment Go mengirim satu request per foto secara paralel; layanan Python
-  menjalankan paling banyak dua inferensi pada worker thread sekaligus.
+  Go memvalidasi perangkat/role, memanggil `POST /identify` saat scan dan
+  `POST /register` dengan video saat enrollment operator; methics-face menyimpan embedding
+  dan melakukan pencocokan 1:N.
 - **Konsekuensi**: service Python tidak pernah diekspos ke jaringan publik;
-  Go mengirim `FACE_SERVICE_TOKEN` sebagai Bearer. Implementasi validasi token
-  dan kebijakan endpoint berada di repository Face Recognition Service.
+  Go mengirim `FACE_SERVICE_TOKEN` sebagai Bearer ke endpoint yang memerlukan
+  autentikasi (`/health` bersifat publik). Implementasi validasi token dan
+  kebijakan endpoint berada di repository Face Recognition Service.
 
-Revisi: Face Recognition Service bersifat stateless (deteksi + embedding
-saja); source service dipelihara di repository terpisah. Go menyimpan
-embedding di `face_templates` dan melakukan pencocokan 1:N dengan cosine
-similarity (`internal/api/face.go`). Dengan begitu hanya Go yang mengakses
-MongoDB dan hanya Go yang menjadi API publik untuk dashboard maupun ESP32.
+Revisi: methics-face memiliki database biometrik sendiri. Go tidak menyimpan
+embedding dan hanya memakai NIM, status/kandidat, serta skor hasil API
+(`internal/api/face.go`). MongoDB Go tetap menyimpan data akademik dan
+kehadiran; Go tetap menjadi satu-satunya API publik untuk dashboard maupun
+ESP32.
 
 ##### ADR-7 — Foto wajah di object storage S3 (Garage), bukan MongoDB (Diterima, 26 Okt 2026)
 
@@ -1352,10 +1345,10 @@ Variabel lingkungan (dari `cmd/server/main.go`):
 | `IMAGE_RETENTION_DAYS`, `IMAGE_REVIEW_RETENTION_DAYS` | retensi foto scan (default 30 / 90 hari) |
 | `BOOTSTRAP_ADMIN_*`, `BOOTSTRAP_LECTURER_*` | pembuatan akun awal |
 
-`FACE_SIM_THRESHOLD` (default `0.45`, ambang cosine similarity) dan
-`FACE_SERVICE_TIMEOUT_SECONDS` (default `15`) dibaca oleh Go; untuk enrollment nilainya dikali jumlah
-gelombang inferensi (dua request aktif bersamaan). `FACE_SERVICE_URL`
-default `http://127.0.0.1:8000`. Templat lengkap: `.env.example`. Zona waktu
+`SCAN_MIN_MATCH_FRAMES` (default `2`) menentukan jumlah frame berstatus
+`match` yang dibutuhkan Go. Ambang dan pencocokan dikelola methics-face.
+`FACE_SERVICE_URL` default `http://127.0.0.1:8000`. Templat lengkap:
+`.env.example`. Zona waktu
 server menentukan batas "hari ini" pada ringkasan dan laporan.
 
 `.env` dimuat dengan `godotenv.Overload`, jadi nilainya menimpa environment
@@ -1405,8 +1398,8 @@ Catatan deployment dan risiko yang masih perlu ditangani (lihat juga
 3. **Belum ada anti-replay nonce** pada `POST /api/v1/scans`.
 4. **Liveness** masih klaim perangkat (`liveness_passed`), bukan deteksi
    biologis tervalidasi.
-5. **Ambang cosine `0.45` belum dikalibrasi**; pencocokan di Go memindai
-   semua template tiap scan (belum ada pembatasan kandidat per kelas/cache).
+5. **Ambang pengenalan wajah dikelola methics-face** dan masih perlu
+   dikalibrasi pada deployment/kamera yang digunakan.
 6. **Audit & privasi**: belum ada alur persetujuan (consent), audit enrollment
    / aksi administrator, atau enkripsi backup. Retensi foto scan otomatis dan
    hapus mahasiswa ikut menghapus data biometriknya.
@@ -1474,7 +1467,7 @@ kode: 26 Oktober 2026 (malam).
 ```text
 cmd/server/main.go            entry point: env, routing, middleware, bootstrap, shutdown
 internal/api/server.go        endpoint JSON + query ber-scope role + domain method + error sentinel
-internal/api/face.go          klien face service, enrollment embedding, pencocokan cosine 1:N
+internal/api/face.go          klien methics-face: enrollment, identify, subject status/delete
 internal/api/scan.go          POST /api/v1/scans: frame multi, HMAC, konsensus frame, status + result
 internal/api/face_models.go   proxy API manajemen model face service (khusus administrator)
 internal/api/images.go        foto wajah di S3: unggah, otorisasi & stream, retensi
@@ -1562,11 +1555,12 @@ POST /api/v1/scans                               (internal/api/scan.go)
   → cek device_id, captured_at RFC3339 ±5 menit, liveness_passed true/false
   → validScanSignature      (HMAC-SHA256 atas X-Device-Timestamp ±2 menit + fields + framesHash)
   → cek devices._id ada; classes._id ada bila class_id diisi (kosong = kelas otomatis)
-  → loadTemplates sekali, lalu matchFrames: POST /embed per frame (timeout 15 s per frame)
-      → 422 "No face" / 400 → frame dilewati; error lain → 502
-      → bestTemplateMatch per frame (pose terbaik ≥ FACE_SIM_THRESHOLD → 1 suara)
-      → berhenti begitu satu mahasiswa punya ScanMinMatchFrames (2) suara
-  → decideFrames  → mahasiswa dengan suara terbanyak, BestFrame (frame bukti)
+  → matchFrames: POST /identify per frame (timeout 10 s per frame)
+      → 422 no-face/multiple-faces → frame dilewati; error lain → 502
+      → hanya status match dihitung sebagai suara untuk NIM tersebut
+      → twin/ambiguous tidak pernah dianggap sebagai match pasti
+      → berhenti begitu satu NIM punya ScanMinMatchFrames (2) suara
+  → decideFrames  → NIM dengan suara terbanyak, BestFrame (frame bukti)
   → kelas event: class_id perangkat, atau students.class_id bila kosong
   → scanStatus    → Hadir / Perlu ditinjau / Ditolak + result code
   → (bila S3_* diisi) unggah frame bukti ke Garage, maks 3 s → image_key
@@ -1680,10 +1674,12 @@ s.ScanStatusCounts(...) / s.Roster(...) / s.RecentEvents(...)
 s.AllScanEvents(ctx, role, classes, status, class, q) / s.AllScanStatusCounts(...)
 s.DeviceStatus(ctx) / s.FaceStatus(ctx)
 s.CreateStudent(ctx, name, nim, classID)
+s.EnrollFaceVideo(ctx, nim, api.EnrollVideo{…}) // video 10 detik halaman web
 s.EnrollFace(ctx, nim, []api.EnrollImage{…})   // 1–6 foto
 s.DeleteStudent(ctx, nim)                 // admin.go
 s.StaffAccounts(ctx) / s.CreateLecturer(ctx, LecturerInput{…}) / s.DeleteLecturer(ctx, id)
-api.ReadEnrollImages(w, r) / api.EnrollErrorMessage(err, detail) / api.LecturerErrorMessage(err)
+api.ReadEnrollVideo(w, r) / api.ReadEnrollImages(w, r) // enrollment utama / alternatif
+api.EnrollErrorMessage(err, detail) / api.LecturerErrorMessage(err)
 ```
 
 **d. Error sentinel** — supaya controller bisa memetakan pesan tanpa tahu detail query MongoDB:
@@ -1708,13 +1704,12 @@ lama** tetap sama meski internalnya bertipe.
   rakit struct data → `p.render(w, "<nama>_fragment", data)`.
 - `mahasiswaRoster` adalah helper bersama untuk `/partials/mahasiswa` dan
   `enrollFace` (keduanya mengembalikan tabel roster yang sama). Kolom
-  enrollment menampilkan jumlah pose (`FaceTemplates`). Baris yang punya
-  `FaceImageURLs` (dari `face_templates.image_keys`/`image_key`) menampilkan
-  tombol **Lihat foto** (foto pertama) dan link nomor 2–6 yang membuka
-  `/api/v1/images/enroll/...` di tab baru; izin tetap diperiksa
-  `authorizeImage`. Tombol **Enroll wajah / Enroll ulang** adalah
-  `<input type="file" name="images" multiple>` yang langsung dikirim saat
-  file dipilih (fungsi template `inc` dipakai untuk nomor foto).
+  enrollment mengambil jumlah embeddings aktif dari methics-face dan
+  `FaceImageURLs` dari koleksi metadata foto audit `face_images`. Tombol
+  **Lihat foto** membuka preview audit yang tersimpan di Garage, dengan izin
+  diperiksa `authorizeImage`; enrollment utama membuka dialog kamera dan
+  merekam video untuk `/register`. Data foto dari integrasi API alternatif
+  tetap dapat menampilkan beberapa tautan audit.
 - `createStudent`, `mahasiswaForm`, dan `enrollFace` menolak non-administrator
   dengan 403.
 - `admin_partials.go`: `deleteStudent` (roster setelah hapus), `staff`,
@@ -1763,37 +1758,19 @@ lama** tetap sama meski internalnya bertipe.
 
 ##### `internal/api/face.go`
 
-- `postImages` mengirim multipart ke face service; respons non-2xx menjadi
-  `faceServiceError{Status, Detail}` (field `detail` FastAPI).
-  `classifyFaceError` memetakannya: 400 → `ErrInvalidImage`, 422 "No face" →
-  `ErrNoFace` (nomor foto dari `image #N` dibungkus `*PhotoError`), lainnya →
-  `ErrFaceService`.
-- `embedFace` → `POST /embed` (field `image`); `registerFaces` →
-  `POST /register?student_id=` satu request per foto (field `images`, file
-  dinamai `foto-N.<ext>`) secara paralel.
-- `enrollEmbeddings` (dipanggil `EnrollFace`): 1–`MaxEnrollPhotos` (6) foto,
-  masing-masing dikirim sebagai request `/register` paralel; respons digabung
-  kembali menurut urutan unggahan. `checkEnrollEmbeddings` menolak foto yang
-  bukan orang yang sama (`poseConsistency` = maks kemiripan dengan foto
-  pertama atau rata-rata foto lain < `Config.PoseThreshold`,
-  `ErrInconsistentFaces`) dan wajah yang mirip
-  template mahasiswa lain
-  (`ErrFaceAlreadyEnrolled`), lalu upsert `encodings` ke `face_templates`
-  (dan `$unset` field lama `encoding`).
-- `bestTemplateMatch` (dipakai enrollment dan `scan.go`): `faceTemplate.vectors()`
-  membaca `encodings` atau `encoding` lama, dan skor mahasiswa = pose terbaik.
-- Vektor dengan dimensi berbeda diabaikan. Ambang: `Config.SimThreshold`
-  (`FACE_SIM_THRESHOLD`) untuk scan dan cek duplikat; `Config.PoseThreshold`
-  (`FACE_POSE_THRESHOLD`, 0.30) untuk konsistensi pose.
-- Batas waktu: panggilan `/register` mendapat `FaceServiceTimeout` dikali
-  jumlah gelombang inferensi (maksimal dua foto bersamaan). `ReadEnrollImages`
-  memperpanjang deadline baca/tulis request menjadi `EnrollRequestTimeout`
-  (3 menit) lewat `http.ResponseController`, karena server memakai
-  `ReadTimeout`/`WriteTimeout` 15 detik. `storeEnrollmentImages` mengunggah
-  foto ke Garage secara paralel.
-- `EnrollFace` menulis log `enrollment <nim> berhasil/gagal (N foto, durasi)`.
-- Pesan error untuk UI/JSON dirakit `EnrollErrorMessage` di `server.go`
-  (menyebut "foto ke-N" lewat `PhotoNumber`).
+- Klien mengirim video multipart ke `/register` untuk enrollment UI, foto ke
+  `/register-image` untuk alternatif API, dan gambar ke `/identify`; respons
+  divalidasi tanpa menerima atau menyimpan vektor embedding di Go.
+- `faceSubject` membaca enrollment dan jumlah embedding aktif melalui
+  `/subjects/{nim}`; HTTP 404 berarti belum terdaftar. `deleteFaceSubject`
+  menghapus enrollment melalui methics-face sebelum Go menghapus data lokal.
+- Pendaftaran mendukung `confirm_twin_of`; `possible_duplicate` dikirim ke UI
+  agar operator dapat memastikan kasus kembar sebelum mencoba ulang.
+- `faceEnrollmentStatuses` membatasi delapan request status paralel agar roster
+  tetap bersumber dari methics-face tanpa mengambil embedding.
+- Foto audit opsional tetap diunggah ke Garage dan referensinya dicatat pada
+  `face_images`; UI menyimpan satu frame preview. Request `/identify` diberi
+  timeout 10 detik, `/register` 60 detik, dan `/register-image` 30 detik.
 
 ##### `internal/api/images.go` dan `internal/storage/s3.go`
 
@@ -1802,9 +1779,9 @@ lama** tetap sama meski internalnya bertipe.
   semua fungsi foto menjadi no-op.
 - `uploadImage` memakai batas 3 detik dan **tidak pernah** menggagalkan
   pemanggil: gagal unggah hanya dicatat di log dan mengembalikan kunci kosong.
-- `storeEnrollmentImages` mengunggah semua foto enrollment, mengisi
-  `face_templates.image_keys` (semua) dan `image_key` (foto pertama), lalu
-  menghapus foto enrollment lama (`enrollmentKeys` menggabungkan kedua field).
+- `storeEnrollmentImages` mengunggah preview video atau foto dari alternatif
+  API, mengisi `face_images.image_keys` dan `image_key`, lalu menghapus foto
+  enrollment lama (`enrollmentKeys` menggabungkan kedua field).
 - `authorizeImage` mencari kunci `enroll/…` di `image_key` **atau** `image_keys`.
 - `serveImage` (`GET /api/v1/images/{key...}`): kunci harus tercatat di
   MongoDB; `authorizeImage` membatasi dosen ke kelasnya.
@@ -1816,10 +1793,9 @@ lama** tetap sama meski internalnya bertipe.
 
 ##### `internal/api/admin.go`
 
-- `DeleteStudent`: kumpulkan `image_key`/`image_keys` dari `face_templates` dan
-  `scan_events`, hapus fotonya dari Garage (`deleteImage`, gagal hanya
-  di-log), lalu hapus `scan_events`, `face_templates`, `class_students`, dan
-  `students` milik mahasiswa itu.
+- `DeleteStudent`: hapus subjek di methics-face terlebih dahulu, kumpulkan
+  foto audit dari `face_images` dan `scan_events`, hapus objek Garage, lalu
+  hapus `scan_events`, `face_images`, `class_students`, dan `students`.
 - `CreateLecturer`: username dinormalisasi huruf kecil dan dicek
   `^[a-z0-9._-]{3,32}$`, password ≥ `store.MinPasswordLength`, minimal satu
   kelas yang ada di `classes`, username belum dipakai (case-insensitive).
@@ -1845,8 +1821,10 @@ lama** tetap sama meski internalnya bertipe.
 Source Python dan instruksi build/deployment dipelihara di
 [repository methics-face](https://git.algorithmics.web.id/hutao/methics-face).
 Di repository ini, integrasi Go berada di `internal/api/face.go` dan
-`internal/api/face_models.go`; Go memakai kontrak `/health`, `/embed`,
-`/register`, serta API manajemen model dengan bearer `FACE_SERVICE_TOKEN`.
+`internal/api/face_models.go`; Go memakai kontrak `/health`, `/identify`,
+`/register` (utama), `/register-image` (alternatif foto), `/subjects/{nim}`,
+serta API manajemen model dengan bearer
+`FACE_SERVICE_TOKEN`.
 Kontrak dan alur Go dijelaskan di [integrasi Face Recognition Service](#integrasi-face-recognition-service).
 
 ##### `devices/esp32_scanner/` dan `devices/esp32cam_uart/`
@@ -1894,9 +1872,7 @@ class_students {class_id, student_id}              (unik gabungan; belum dibaca 
 users          {_id, username (unik), display_name, role, password_hash,
                 active, class_ids: [...], created_at}
 devices        {_id: "ESP32-GED-A1", name, last_seen}
-face_templates {student_id (unik), encodings [1–6 × 512], template_count, dimension,
-                detection_confidences, image_key?, image_keys?, created_at,
-                updated_at}                                  (ditulis Go; dokumen lama: encoding tunggal)
+face_images    {student_id (unik), image_key?, image_keys?}   (metadata foto audit; embedding tidak disimpan Go)
 scan_events    {student_id, class_id (boleh ""), device_id, scanned_at, face_verified,
                 liveness_passed, confidence, status, review_reason,
                 frames_total, frames_with_face, frames_matched, image_key?}
@@ -1999,8 +1975,9 @@ dipakai di `$regex`.
 13. **Foto bukan bagian wajib alur absensi.** Jangan membuat scan/enrollment
     gagal karena S3; ikuti pola `uploadImage` (log + lanjut).
 14. **Ganti model recognition = enrollment ulang.** Embedding lama tidak
-    sebanding dengan model baru; foto enrollment di Garage bisa dipakai untuk
-    membuat ulang template (belum diotomasi).
+    sebanding dengan model baru; foto dari integrasi enrollment alternatif
+    dapat membantu enrollment ulang. UI video hanya menyimpan satu preview,
+    jadi administrator perlu merekam video baru.
 15. **NIM wajib 9 digit angka** (`api.ValidNIM`, mis. `241011001`). Validasi
     ada di `CreateStudent`, jadi endpoint JSON dan form htmx memakai aturan
     yang sama; pola `pattern` di `mahasiswa_form.html` hanya bantuan browser.
@@ -2047,7 +2024,7 @@ Koneksi ditutup saat shutdown (`Database.Close`, batas 5 detik).
 #### 2. Koleksi
 
 ID dokumen memakai string yang bermakna (bukan `ObjectId`), kecuali
-`scan_events`, `class_students`, dan `face_templates` yang memakai `_id`
+`scan_events` dan `class_students` yang memakai `_id`
 otomatis.
 
 ##### `classes`
@@ -2138,28 +2115,17 @@ yang lalu (diambil satu dokumen dengan `last_seen` terbaru).
 > hanya memperbarui perangkat yang sudah terdaftar. `/api/v1/health` bersifat
 > read-only dan tidak mengubah `last_seen`.
 
-##### `face_templates`
+##### `face_images`
 
 | Field | Tipe | Keterangan |
 | --- | --- | --- |
-| `student_id` | string | → `students._id`, **unik** (satu dokumen per mahasiswa) |
-| `encodings` | array of array double | 1–6 embedding ArcFace 512 dimensi (ternormalisasi L2), satu per foto pose |
-| `template_count` | int | jumlah vektor di `encodings` |
-| `dimension` | int | panjang tiap vektor |
-| `detection_confidences` | array double | confidence deteksi wajah per foto |
-| `created_at` | date | enrollment pertama (UTC) |
-| `updated_at` | date | enrollment terakhir (UTC) |
-| `image_keys` | array string, opsional | kunci semua foto enrollment di bucket S3 (Garage); hanya ada bila penyimpanan foto aktif |
+| `student_id` | string | → `students._id`, unik (satu dokumen metadata per mahasiswa) |
+| `image_keys` | array string, opsional | kunci semua foto audit enrollment di bucket S3 (Garage) |
 | `image_key` | string, opsional | kunci foto pertama (dipakai tombol **Lihat foto**) |
-| `encoding`, `detection_confidence` | lama | format sebelum 28 Okt 2026 (satu foto); tetap dibaca sebagai satu pose dan dihapus saat enrollment ulang |
 
-Ditulis oleh **Go** (`enrollEmbeddings` di `internal/api/face.go`) dari
-embedding yang dikembalikan Face Recognition Service `POST /register`;
-service tersebut tidak mengakses MongoDB. Source service ada di
-[repository methics-face](https://git.algorithmics.web.id/hutao/methics-face).
-Saat scan, Go memuat semua dokumen koleksi
-ini dan menghitung cosine similarity terhadap setiap pose (skor mahasiswa =
-pose terbaik). Lihat `bagian Integrasi Face Service`.
+Koleksi ini hanya metadata foto audit. Enrollment dan pencocokan wajah
+disimpan/dijalankan di database methics-face; MongoDB Go tidak menyimpan
+embedding. Foto audit tidak digunakan untuk identifikasi.
 
 ##### `scan_events`
 
@@ -2169,9 +2135,9 @@ pose terbaik). Lihat `bagian Integrasi Face Service`.
 | `class_id` | string | kelas tetap perangkat, atau — bila perangkat mengirim `class_id` kosong — kelas mahasiswa yang cocok; `""` untuk wajah tidak dikenal pada perangkat kelas otomatis |
 | `device_id` | string | perangkat pengirim |
 | `scanned_at` | string | `captured_at` perangkat, diubah ke **RFC3339 UTC** |
-| `face_verified` | bool | ada mahasiswa yang cocok (≥ 1 frame dengan skor ≥ `FACE_SIM_THRESHOLD`) |
+| `face_verified` | bool | setidaknya satu NIM berstatus `match` dari methics-face |
 | `liveness_passed` | bool | klaim perangkat (bukan deteksi biologis) |
-| `confidence` | number | cosine similarity terbaik terhadap `face_templates` (0 bila tidak ada wajah) |
+| `confidence` | number | similarity dari respons methics-face (0 bila tidak tersedia) |
 | `frames_total` | int | jumlah frame yang dikirim perangkat (1–6) |
 | `frames_with_face` | int | frame yang diproses dan berisi wajah (Go berhenti lebih awal begitu cukup frame cocok) |
 | `frames_matched` | int | frame yang cocok dengan `student_id`; ≥ `SCAN_MIN_MATCH_FRAMES` → `Hadir` |
@@ -2189,14 +2155,14 @@ Dibuat oleh `migrate()`:
 | `students` | `{nim: 1}` | unique |
 | `students` | `{class_id: 1}` | — |
 | `class_students` | `{class_id: 1, student_id: 1}` | unique |
-| `face_templates` | `{student_id: 1}` | unique |
+| `face_images` | `{student_id: 1}` | unique |
 | `scan_events` | `{scanned_at: -1}` | — |
 | `scan_events` | `{class_id: 1, scanned_at: -1}` | — |
 | `scan_events` | `{student_id: 1, scanned_at: -1}` | — |
 | `scan_events` | `{status: 1}` | — |
 | `scan_events` | `{image_key: 1}` | sparse |
-| `face_templates` | `{image_key: 1}` | sparse |
-| `face_templates` | `{image_keys: 1}` | sparse, multikey |
+| `face_images` | `{image_key: 1}` | sparse |
+| `face_images` | `{image_keys: 1}` | sparse, multikey |
 
 #### 4. Waktu dan "hari ini"
 
@@ -2241,9 +2207,11 @@ db.students.find({ nim: /^IK24/ })          // cek dulu
 `DELETE /api/v1/students/{nim}` menjalankan `DeleteStudent`
 (`internal/api/admin.go`):
 
-1. Mengumpulkan `image_key`/`image_keys` dari `face_templates` dan `image_key` dari `scan_events` mahasiswa
-   itu, lalu menghapus fotonya dari Garage (gagal hanya dicatat di log).
-2. Menghapus dokumen `scan_events`, `face_templates`, `class_students`, dan
+1. Meminta methics-face menghapus `/subjects/{nim}`. Jika service gagal, data
+   mahasiswa lokal belum dihapus.
+2. Mengumpulkan foto audit dari `face_images` dan `scan_events`, lalu
+   menghapus objek Garage (kegagalan penghapusan objek dicatat di log).
+3. Menghapus dokumen `scan_events`, `face_images`, `class_students`, dan
    `students` milik mahasiswa itu (berurutan; tidak dalam transaksi).
 
 Riwayat absensi mahasiswa tersebut ikut hilang dan tidak bisa dikembalikan
@@ -2269,23 +2237,20 @@ db.classes.insertOne({ _id: "IK24-D", name: "Ilmu Komputer D" })
 // Mendaftarkan perangkat baru secara eksplisit
 db.devices.insertOne({ _id: "ESP32-GED-C1", name: "ESP32 Gedung C" })
 
-// Melihat jumlah pose dan kunci foto tiap template (tanpa vektor 512-d)
-db.face_templates.find({}, { student_id: 1, template_count: 1, dimension: 1, image_keys: 1 })
-
-// Template format lama (satu foto) yang sebaiknya di-enroll ulang
-db.face_templates.find({ encoding: { $exists: true } }, { student_id: 1 })
+// Melihat metadata foto audit enrollment (bukan status enrollment wajah)
+db.face_images.find({}, { student_id: 1, image_keys: 1 })
 
 // Scan hari ini yang perlu ditinjau
 db.scan_events.find({ status: "Perlu ditinjau" }).sort({ scanned_at: -1 }).limit(20)
 ```
 
-Membuat/menghapus akun dosen, menghapus mahasiswa (beserta data biometrik),
+Membuat/menghapus akun dosen, menghapus mahasiswa (termasuk subjek di methics-face),
 serta menambah/menghapus kelas sudah tersedia di UI. Dosen yang membuat kelas
 otomatis mendapat penugasan ke kelas tersebut. Hapus kelas ditolak jika masih
 dipakai mahasiswa, perangkat, riwayat scan, atau akun staf lain. Mengubah
 penugasan dosen dan mendaftarkan perangkat belum ada di UI. Jangan menghapus
-`face_templates` langsung bila fotonya ada di Garage; gunakan hapus mahasiswa
-agar foto ikut terhapus.
+`face_images` langsung bila fotonya ada di Garage; gunakan hapus mahasiswa
+agar subjek methics-face dan foto ikut terhapus.
 
 #### 7. Backup & pemulihan
 
@@ -2298,8 +2263,9 @@ mongorestore --uri="$MONGODB_URI" --archive=methics-2026-10-26.gz --gzip --drop
 ```
 
 Backup MongoDB tidak mencakup foto di Garage; cadangkan bucket terpisah bila
-foto perlu dipulihkan. `face_templates` berisi data biometrik: simpan arsip backup terenkripsi,
-batasi aksesnya, dan tetapkan masa retensi. Panduan hardening server MongoDB
+foto perlu dipulihkan. Database methics-face berisi data biometrik: simpan
+arsip backup terenkripsi, batasi aksesnya, dan tetapkan masa retensi. Panduan
+hardening server MongoDB
 (user aplikasi, `authorization`, `bindIp`, firewall, TLS) ada di `panduan utama`.
 
 #### 8. Mengubah skema
@@ -2352,7 +2318,7 @@ melewati session maupun CSRF browser. Dashboard menampilkan perangkat
 HC-SR04 ──► ESP32 utama ──UART 460800 "ON" / "CAP"×4 / "OFF"──► ESP32-CAM (stream QVGA)
 TFT, buzzer ◄──┘   │  ◄──────── JPEG + CRC32 per frame ────────┘
                    └── Wi-Fi ──► Go  POST /api/v1/scans (1–6 frame, Bearer + HMAC)
-                                     │   └─► Python /embed per frame → cosine vs MongoDB
+                                     │   └─► methics-face /identify per frame → NIM/status
                                      POST /api/v1/devices/ping (tiap 15 s)
 ```
 
@@ -2390,11 +2356,13 @@ firmware kedua board dan logika scan di Go.
    garis progres; ESP32 mengambil hingga `SCAN_MAX_FRAMES` (4) frame JPEG
    QVGA (±8–15 KB) yang tersebar merata, lalu mengirim `OFF` ke kamera.
 4. Semua frame dikirim **dalam satu request** ke `POST /api/v1/scans`
-   (field `image` berulang) dengan tanda tangan HMAC (§6). Go mencocokkan
-   setiap frame dengan semua wajah terdaftar (semua pose enrollment):
-   - wajah yang sama cocok di **≥ 2 frame** (`SCAN_MIN_MATCH_FRAMES` di
+   (field `image` berulang) dengan tanda tangan HMAC (§6). Go meneruskan
+   setiap frame ke methics-face `/identify`:
+   - NIM yang sama berstatus `match` di **≥ 2 frame** (`SCAN_MIN_MATCH_FRAMES` di
      server) → **Hadir**, tercatat di kelas mahasiswa itu (`CLASS_ID` kosong =
      kelas otomatis) dan langsung tampil di dashboard;
+   - hasil `twin` atau `ambiguous` → **Perlu ditinjau**, tidak dianggap
+     sebagai identitas pasti;
    - ada wajah tetapi tidak cocok dengan siapa pun → **Ditolak**, layar
      **"Wajah tidak Terdaftar"**;
    - tidak ada wajah di semua frame → **Ditolak**, "Wajah tidak terdeteksi";
@@ -2449,8 +2417,8 @@ Di `esp32cam_uart.ino`: `FRAME_SIZE` (QVGA 320×240), `JPEG_QUALITY` (10),
 (15 s, kamera mati sendiri bila tidak ada perintah), `USE_FLASH` (0; 1 = LED
 flash menyala selama kamera ON, berguna di ruangan gelap).
 
-Sisi server (`.env` Go): `SCAN_MIN_MATCH_FRAMES` (default 2) dan
-`FACE_SIM_THRESHOLD` (default 0.45).
+Sisi server (`.env` Go): `SCAN_MIN_MATCH_FRAMES` (default 2). Ambang
+identifikasi wajah dikonfigurasi di methics-face.
 
 Memori: 4 frame × ≤ 24 KB ≈ 100 KB RAM di ESP32 utama (WROOM tanpa PSRAM).
 Bila `SCAN_MAX_FRAMES` atau `MAX_IMAGE_BYTES` dinaikkan, cek `maxblok` pada
@@ -2737,7 +2705,7 @@ dan validator backend. Koneksi masih HTTP biasa; untuk server di belakang TLS ga
 | "Server tidak terjangkau" (ESP32) | `SERVER_HOST` salah, Go tidak jalan, atau Windows Firewall memblokir port 8080 |
 | Layar tidak menampilkan apa-apa / huruf aneh | `User_Setup.h` TFT_eSPI berbeda atau `LOAD_GFXFF` tidak aktif |
 | Wajah terdaftar tetapi "Perlu ditinjau" | wajah cocok di < 2 frame (wajah bergerak/miring, cahaya kurang, jarak terlalu dekat), atau `CLASS_ID` diisi dan mahasiswa bukan anggota kelas itu |
-| Wajah terdaftar tetapi "Wajah tidak Terdaftar" | enrollment dengan foto yang jauh berbeda dari kondisi alat (cahaya, sudut kamera). Enroll ulang dengan foto dari kamera alat, atau aktifkan `USE_FLASH`; cek skor di halaman Log |
+| Wajah terdaftar tetapi "Wajah tidak Terdaftar" | enrollment video diambil dengan cahaya, sudut, atau jarak yang jauh berbeda dari kondisi alat. Enroll ulang dengan pencahayaan dan jarak yang cukup; cek skor di halaman Log |
 | "Wajah tidak terdeteksi" padahal ada orang | wajah keluar frame (terlalu dekat < 15 cm), gelap, atau kamera menghadap salah; atur arah kamera dengan `esp32cam_stream` |
 | Kamera "tidak merespons" setelah `ON` | catu 5 V kurang (kamera menyedot arus saat init); gunakan adaptor ≥ 2 A |
 | ESP32 + layar mati saat 5V kamera disambung ke 5V ESP32 | brownout: USB laptop (±500 mA) tidak kuat untuk ESP32 + TFT + kamera. Beri kamera catu 5V 2A sendiri (GND tetap disatukan); mode Wi-Fi §2.6 hanya untuk commissioning terisolasi |
@@ -2765,114 +2733,96 @@ dan validator backend. Koneksi masih HTTP biasa; untuk server di belakang TLS ga
 > Jika detail implementasi layanan berbeda dari dokumen ini, verifikasi
 > kontrak pada repository layanan dan klien Go sebelum deployment.
 
-#### 1. Pembagian tugas: satu API publik
+#### 1. Pembagian tugas
 
 ```text
 Browser / ESP32 ──► Go (satu-satunya API publik, :8080)
-                     │  POST /register?student_id=…  (satu file per request, paralel) — enrollment
-                     │  POST /embed                   (1 file "image")     — scan
+                     │  POST /register (NIM + video) — enrollment utama
+                     │  POST /register-image (NIM + 1–6 foto) — alternatif API
+                     │  GET /subjects/{nim} / DELETE /subjects/{nim}
+                     │  POST /identify (1 file "image") — scan
                      ├──────────────────────────────► Face Recognition Service (internal)
-                     │◄──────────── embedding ArcFace 512-d (+ confidence) per foto
+                     │◄──────────── status, NIM, kandidat, confidence
                      │
-                     ├── simpan semua embedding pose → MongoDB face_templates   (enrollment)
-                     └── cosine similarity 1:N       → bandingkan dengan face_templates (scan)
+                     ├── MongoDB: mahasiswa, jadwal, absensi, dan foto audit
+                     └── methics-face DB: NIM dan embedding wajah
 ```
 
-Face service bersifat **stateless**: ia tidak menyimpan apa pun dan tidak
-terhubung ke MongoDB (`student_id` pada `/register` hanya dikembalikan
-lagi). Go yang:
+**methics-face memiliki basis data biometrik sendiri** dan menjadi sumber
+tunggal status enrollment, embedding, serta hasil pencocokan. Go:
 
-- menyimpan template wajah (1–6 embedding per mahasiswa) di koleksi `face_templates`,
-- melakukan pencocokan 1:N (cosine similarity) saat scan,
-- menentukan status `Hadir` / `Perlu ditinjau` / `Ditolak`.
+- tetap menyimpan data akademik, user, jadwal, dan catatan absensi di MongoDB;
+- meneruskan NIM dan video enrollment UI ke `/register`; API alternatif
+  `/api/v1/students/{nim}/face-template` tetap menerima 1–6 foto melalui
+  `/register-image`;
+- meneruskan frame scan ke `/identify`, lalu memakai NIM hasil identifikasi untuk
+  menghubungkannya ke data mahasiswa lokal;
+- hanya mencatat kehadiran otomatis untuk status `match`. Hasil `twin` dan
+  `ambiguous` tidak dianggap sebagai kecocokan yang pasti dan tidak otomatis
+  mencatat kehadiran.
 
-Akibatnya perangkat ESP32 dan dashboard cukup berbicara dengan **satu** API
-(Go). Face service tidak perlu dan tidak boleh diekspos ke jaringan publik.
+Perangkat ESP32 dan dashboard tetap hanya berbicara dengan API Go. methics-face
+harus dapat dijangkau dari backend, menggunakan `FACE_SERVICE_TOKEN`, dan tidak
+diekspos ke browser atau firmware.
 
-Klien Go ada di `internal/api/face.go` (klien `/embed` & `/register`, validasi
-enrollment, pencocokan), dipanggil dari `EnrollFace` dan `receiveScan` di
-`internal/api/server.go`. Foto wajah opsional disimpan di Garage (S3), lihat §8.
+Klien Go ada di `internal/api/face.go`. Foto audit opsional tetap disimpan di
+Garage (S3); MongoDB hanya menyimpan kunci foto tersebut di `face_images`, bukan
+embedding atau status enrollment.
 
-#### 2. Endpoint Python yang dipakai Go
+#### 2. Endpoint methics-face yang dipakai Go
 
 | Endpoint | Dipakai untuk | Request dari Go | Respons yang dibaca Go |
 | --- | --- | --- | --- |
-| `GET /health` | status di dashboard & `/api/v1/health` | — | `model_loaded`, `det_model`, `rec_model` |
-| `POST /embed` | scan perangkat | multipart, 1 file `image` | `embedding` (512-d), `confidence`, `processing_time_ms` |
-| `POST /register?student_id=<id>` | enrollment | multipart; Go mengirim satu file `images` per request secara paralel; batas batch dan konkurensi mengikuti implementasi pada repository layanan | `num_templates`, `templates[].embedding`, `templates[].confidence`, `processing_time_ms` |
+| `GET /health` | status di dashboard & `/api/v1/health` | tanpa autentikasi | `status`, `model_loaded`, `database`, model |
+| `POST /identify` | scan perangkat dan absen QR | multipart, 1 file `image` | `status`, `nim`, `candidates`, `similarity`, `confidence` |
+| `POST /register` | enrollment utama halaman Mahasiswa | multipart: `nim`, satu `video`, opsional `confirm_twin_of` | `status`, `reason`, `num_embeddings`, `similar_subjects`, metadata video |
+| `POST /register-image` | alternatif enrollment berbasis foto untuk API | multipart: `nim`, `images` berulang (1–6 foto), opsional `confirm_twin_of` | `status`, `reason`, `num_embeddings`, `similar_subjects`, `image_issues` |
+| `GET /subjects/{nim}` | status enrollment roster/QR | NIM di path | `enrolled_for_active_model`, `embeddings`, model aktif |
+| `DELETE /subjects/{nim}` | penghapusan mahasiswa | NIM di path | `deleted`, grup kembar yang berubah |
 | `GET /models` | katalog model (via Go) | query opsional `refresh_remote` | `repo_id`, `defaults`, status online, katalog per kategori |
 | `POST /models/download` | mengunduh model (via Go) | JSON `model_id`, opsional `force` | status, `model_id`, path, pesan |
 | `POST /models/switch` | mengganti model aktif (via Go) | JSON opsional `det_model`, `rec_model`, `conf_threshold`, `iou_threshold` | status dan model aktif |
 
-Layanan eksternal harus melindungi endpoint internal dengan bearer
-`FACE_SERVICE_TOKEN`; Go mengirim token pada setiap request, termasuk health
-check. Kebijakan autentikasi, dokumentasi API, dan konfigurasi CORS dijelaskan di
+Layanan eksternal melindungi endpoint internal dengan bearer
+`FACE_SERVICE_TOKEN`; Go mengirim token pada setiap request yang memerlukan
+autentikasi (`/health` bersifat publik). Kebijakan autentikasi, dokumentasi API, dan konfigurasi CORS dijelaskan di
 [repository layanan](https://git.algorithmics.web.id/hutao/methics-face).
-Python memilih **wajah dengan confidence deteksi tertinggi** pada tiap foto;
-foto berisi beberapa orang tidak ditolak, jadi pastikan
-foto enrollment hanya berisi mahasiswa yang bersangkutan. `return_aligned`
-tidak dipakai (crop wajah tidak dikirim balik). Endpoint manajemen model
-dapat diakses melalui Go pada `/api/v1/face/models`,
+Endpoint manajemen model dapat diakses melalui Go pada `/api/v1/face/models`,
 `/api/v1/face/models/download`, dan `/api/v1/face/models/switch`; ketiganya
-khusus administrator dan meneruskan format JSON layanan Python.
+khusus administrator dan meneruskan format JSON layanan methics-face.
 
-Status HTTP dari Python:
+Status HTTP dari methics-face:
 
 | Status Python | Perlakuan Go |
 | --- | --- |
-| `200` | diproses |
-| `400` (gambar kosong/tidak bisa di-decode, atau lebih dari 6 foto) | enrollment `400 invalid_image`; scan `400 invalid_image` |
-| `422` dengan `detail` "No face detected …" | enrollment `422 no_face` (nomor foto dibaca dari `image #N`); scan dicatat `Ditolak` "Wajah tidak terdeteksi" |
-| `422` validasi FastAPI, `503` model belum siap, lainnya, timeout, tidak terjangkau | `502 face_service_error`; scan **tidak** dicatat |
+| `200` | validasi field `status` pada JSON (`match`, `twin`, `ambiguous`, `no_match`; atau `registered`, `possible_duplicate`, `failed`) |
+| `400` / `413` / `422` | input ditolak; error diteruskan sebagai kegagalan request tanpa menganggap enrollment berhasil |
+| `503`, timeout, atau tidak terjangkau | `502 face_service_error`; scan **tidak** dicatat |
 
 #### 3. Enrollment (administrator)
 
-`POST /partials/mahasiswa/{nim}/face-template` (tombol **Enroll wajah** /
-**Enroll ulang** di halaman Mahasiswa, pilih 1–6 file sekaligus) atau
-`POST /api/v1/students/{nim}/face-template` (JSON, field `images`):
+Alur utama halaman Mahasiswa memakai `POST /partials/mahasiswa/{nim}/face-template`
+dengan multipart `video` (WebM/MP4, rekaman 10 detik, maksimum 8 MiB) dan
+`preview` JPEG opsional (maksimum 512 KiB). Methics-face menyarankan video
+5–15 detik dan batas proxy sekitar 10 MB. Go meneruskan NIM, video, serta
+`confirm_twin_of` bila operator mengonfirmasi kasus kembar ke `POST /register`.
+Video hanya diteruskan ke service; bila Garage aktif, Go menyimpan preview
+sebagai foto audit, bukan video.
 
-1. Go membaca 1–6 foto (maks 8 MB per foto; field `images`, atau `image`
-   untuk klien lama), lalu mengirim setiap foto ke `POST /register` sebagai
-   request terpisah secara paralel. Python menjalankan maksimal dua inferensi
-   sekaligus di worker thread agar event loop API tetap responsif; hasil
-   digabung Go menurut urutan foto awal. Timeout enrollment disesuaikan
-   dengan jumlah batch inferensi.
-   Pose yang disarankan: depan, kiri (~30°), kanan (~30°), atas, bawah,
-   senyum. Satu foto depan tetap boleh.
-2. Foto tanpa wajah → `422 no_face` dengan nomor fotonya.
-3. **Konsistensi:** setiap foto harus orang yang sama: kemiripannya dengan
-   foto pertama **atau** dengan rata-rata foto lain harus ≥
-   `FACE_POSE_THRESHOLD` (default 0.30, lebih longgar dari ambang scan karena
-   pose miring wajar kurang mirip foto depan). Bila tidak →
-   `422 inconsistent_faces` (mis. foto ke-4 orang lain).
-4. **Duplikat:** setiap embedding dibandingkan dengan template mahasiswa
-   **lain**. Bila kemiripan ≥ ambang, enrollment ditolak
-   (`409 face_already_enrolled`, menyebut NIM pemilik wajah) untuk mencegah
-   satu wajah terdaftar di dua NIM (titip absen). Template milik mahasiswa itu
-   sendiri diabaikan sehingga enrollment ulang tidak bentrok.
-5. Semua embedding di-*upsert* ke **satu** dokumen `face_templates` milik
-   mahasiswa itu (field `encodings`); enrollment ulang mengganti seluruh pose
-   lama.
+Integrasi alternatif `POST /api/v1/students/{nim}/face-template` tetap menerima
+1–6 foto (maksimum 8 MiB per foto) dan meneruskannya sebagai field `images`
+berulang ke `POST /register-image`.
 
-Dokumen `face_templates`:
-
-```json
-{
-  "student_id": "student-241011001",
-  "encodings": [[0.0123, -0.0456, "… 512 angka …"], "… 1–6 vektor …"],
-  "template_count": 6,
-  "dimension": 512,
-  "detection_confidences": [0.93, 0.91, 0.9, 0.88, 0.9, 0.92],
-  "image_key": "enroll/student-241011001/20261028T080000Z-3f9a1c2b4d5e.jpg",
-  "image_keys": ["enroll/student-241011001/…", "… satu per foto …"],
-  "created_at": "2026-10-28T08:00:00Z",
-  "updated_at": "2026-10-28T08:00:00Z"
-}
-```
-
-Dokumen dari versi lama (satu foto, field `encoding` dan
-`detection_confidence`) tetap dibaca dan dicocokkan sebagai satu pose;
-enrollment ulang mengubahnya ke format baru.
+1. `registered` berarti enrollment berhasil dan enrollment ulang mengganti
+   data wajah lama di methics-face; embedding tidak dikirim balik ke Go.
+2. `failed` berarti tidak ada data yang disimpan; Go menampilkan alasan service.
+3. `possible_duplicate` berarti wajah mirip dengan NIM lain dan belum disimpan.
+   UI meminta operator memastikan apakah mahasiswa benar-benar kembar; jika
+   dikonfirmasi, Go mengirim ulang rekaman yang sama dengan `confirm_twin_of`.
+4. Status roster dibaca dari `GET /subjects/{nim}`. `404` berarti belum
+   terdaftar; `enrolled_for_active_model: false` berarti perlu daftar ulang.
+   Foto preview audit di Garage, bila aktif, hanya menyimpan referensi di
+   MongoDB `face_images`.
 
 #### 4. Verifikasi saat scan (perangkat)
 
@@ -2881,25 +2831,24 @@ mengirim 1–6 frame dari jendela scan ±2 detik dalam satu
 `POST /api/v1/scans` (setelah token, HMAC, timestamp, dan perangkat lolos
 validasi; kode di `internal/api/scan.go`):
 
-1. `matchFrames` mengirim frame **satu per satu** ke `POST /embed`. Frame
-   tanpa wajah (`422`) atau rusak (`400`) dilewati; face service mati /
+1. `matchFrames` mengirim frame satu per satu ke `POST /identify`. Frame tanpa
+   wajah atau berisi beberapa wajah menonjol dilewati; methics-face mati /
    timeout → `502`, scan tidak dicatat.
-2. Embedding tiap frame dibandingkan dengan **semua pose semua** mahasiswa
-   (1:N). Skor seorang mahasiswa = skor pose terbaiknya. Frame dengan skor ≥
-   `FACE_SIM_THRESHOLD` dihitung sebagai satu "suara" untuk mahasiswa itu.
-   Begitu satu mahasiswa mendapat `SCAN_MIN_MATCH_FRAMES` (2) suara, sisa
-   frame tidak diproses (lebih cepat untuk wajah terdaftar).
-3. `decideFrames` memilih mahasiswa dengan suara terbanyak (seri → skor
+2. Methics-face mengerjakan pencocokan 1:N dan mengembalikan NIM serta status.
+   Hanya status `match` untuk NIM yang sama dihitung sebagai suara. Begitu satu
+   NIM memperoleh `SCAN_MIN_MATCH_FRAMES` (2) suara, sisa frame tidak diproses.
+3. `decideFrames` memilih NIM dengan suara terbanyak (seri → similarity
    tertinggi):
    - ≥ `SCAN_MIN_MATCH_FRAMES` suara (atau `liveness_passed=true`) →
      **Hadir** di kelas mahasiswa itu (`class_id` kosong) atau di kelas
      perangkat bila mahasiswa anggotanya;
    - 1 suara saja → **Perlu ditinjau**;
-   - ada wajah tetapi tidak ada suara → **Ditolak**, "Wajah tidak
-     Terdaftar" (`result: tidak_terdaftar`);
+   - `twin` atau `ambiguous` → **Perlu ditinjau**, tidak pernah dianggap
+     sebagai identitas yang pasti;
+   - `no_match` → **Ditolak**, "Wajah tidak dikenali"
+     (`result: tidak_terdaftar`);
    - tidak ada wajah di semua frame → **Ditolak**, "Wajah tidak terdeteksi".
-4. `confidence` pada event = skor terbaik mahasiswa yang menang (atau skor
-   tertinggi keseluruhan untuk wajah tidak terdaftar).
+4. `confidence` pada event = similarity terbaik dari methics-face.
 
 Beberapa pose meningkatkan peluang cocok saat mahasiswa tidak tepat
 menghadap kamera, tetapi juga sedikit menaikkan peluang salah cocok; ukur
@@ -2915,19 +2864,13 @@ Sisi Go (`.env`):
 | --- | --- | --- |
 | `FACE_SERVICE_URL` | `http://127.0.0.1:8000` | base URL Face Recognition Service internal, diatur mengikuti topologi deployment |
 | `FACE_SERVICE_TOKEN` | — | wajib minimal 32 karakter; harus sama dengan token Face Recognition Service |
-| `FACE_SIM_THRESHOLD` | `0.45` | ambang cosine similarity untuk scan dan cek duplikat; samakan dengan `SIM_THRESHOLD` di Python |
-| `FACE_POSE_THRESHOLD` | `0.30` | ambang kemiripan antar-foto dalam satu enrollment (cek konsistensi pose) |
 | `SCAN_MIN_MATCH_FRAMES` | `2` | jumlah frame scan yang harus cocok dengan mahasiswa yang sama agar langsung **Hadir** tanpa liveness dari perangkat |
-| `FACE_SERVICE_TIMEOUT_SECONDS` | `15` | batas waktu `/embed`; enrollment mendapat nilai ini dikali jumlah gelombang (dua inferensi Python bersamaan; 6 foto → 45 detik). Health memakai 3 detik |
 
-Request enrollment juga mendapat batas baca/tulis sendiri **3 menit**
-(`api.EnrollRequestTimeout`), menggantikan `ReadTimeout`/`WriteTimeout`
-server 15 detik. Foto enrollment dikirim ke service secara paralel sesuai
-konfigurasi layanan; unggahan foto ke Garage juga paralel. Detail log service
-dan batas konkurensi mengikuti dokumentasi repository methics-face. Go
-mencatat hasil batch `enrollment … berhasil/gagal (N foto, durasi)`. Karena
-penyimpanan template di Go dilakukan setelah semua response foto lolos
-validasi, batch gagal tidak menulis sebagian embedding.
+Endpoint `/identify` memakai timeout klien 10 detik per frame, `/register`
+60 detik, dan `/register-image` 30 detik sesuai
+[`web-service.md`](methics-face/docs/web-service.md).
+Request scan dapat memproses sampai enam frame sehingga diberi batas total
+70 detik; enrollment web tetap mendapat batas request 3 menit.
 
 Konfigurasi Python, pilihan model, host, port, dan worker diatur pada
 [repository Face Recognition Service](https://git.algorithmics.web.id/hutao/methics-face);
@@ -2971,13 +2914,9 @@ instruksi deployment di repository Face Recognition Service.
   bukan pengganti isolasi jaringan.
 - **Ambang `0.45` belum dikalibrasi** dengan data kampus. Ukur FAR/FRR
   dengan beberapa foto per mahasiswa sebelum dipakai sungguhan.
-- Pencocokan memuat seluruh template tiap scan (O(N)); cukup untuk ratusan
-  hingga beberapa ribu mahasiswa. Untuk skala lebih besar, batasi kandidat
-  per kelas atau tambahkan cache.
-- Mengganti model recognition (`/models/switch` atau `REC_MODEL_PATH`)
-  membuat embedding lama tidak sebanding → lakukan enrollment ulang. Template
-  berdimensi berbeda otomatis diabaikan, tetapi model berbeda dengan dimensi
-  sama **tidak** terdeteksi.
+- Database dan pencocokan 1:N dikelola methics-face. Mengganti model
+  recognition dapat membuat enrollment lama tidak aktif; cek
+  `enrolled_for_active_model` pada `/subjects/{nim}` dan daftarkan ulang.
 - Kapasitas inferensi, jumlah worker, dan konkurensi merupakan tanggung jawab
   Face Recognition Service; gunakan panduan beban/performa di repository
   layanan dan uji bersama konfigurasi deployment aktual.
@@ -2990,10 +2929,11 @@ instruksi deployment di repository Face Recognition Service.
 #### 8. Penyimpanan foto (S3 Garage)
 
 Pencocokan hanya memakai embedding, jadi foto tidak dibutuhkan untuk
-absensi. Foto tetap disimpan untuk tiga keperluan:
+absensi. Foto audit tetap disimpan untuk tiga keperluan:
 
-1. **Enrollment ulang otomatis** saat model recognition diganti (embedding
-   model lama tidak sebanding dengan model baru).
+1. **Referensi pendaftaran ulang manual** bila model recognition diganti dan
+   `/subjects/{nim}` menunjukkan `enrolled_for_active_model: false`. Preview
+   video bukan salinan video enrollment; administrator perlu merekam video baru.
 2. **Peninjauan** scan `Perlu ditinjau` oleh dosen/admin.
 3. **Audit dan sanggahan** (mahasiswa protes, dugaan titip absen).
 
@@ -3001,7 +2941,7 @@ Alur:
 
 | Kejadian | Kunci objek | Dicatat di | Masa simpan |
 | --- | --- | --- | --- |
-| Enrollment berhasil | `enroll/{student_id}/{waktu}-{acak}.jpg`, satu per foto | `face_templates.image_keys` (semua) dan `image_key` (foto pertama) | sampai enrollment ulang (foto lama dihapus) |
+| Enrollment berhasil | `enroll/{student_id}/{waktu}-{acak}.jpg`, satu preview untuk enrollment video atau satu per foto alternatif | `face_images.image_keys` dan `image_key` | sampai enrollment ulang (foto lama dihapus) |
 | Scan `Hadir` | `scans/{yyyy}/{mm}/{dd}/{waktu}-{device}-{acak}.jpg` | `scan_events.image_key` | `IMAGE_RETENTION_DAYS` (30) |
 | Scan `Perlu ditinjau` / `Ditolak` | sama | sama | `IMAGE_REVIEW_RETENTION_DAYS` (90) |
 | Request gagal validasi / face service error | — | — | tidak disimpan |
@@ -3034,22 +2974,38 @@ dengan `s3_region` di `garage.toml`), `S3_BUCKET=methics-faces`,
 Menghapus mahasiswa (halaman Mahasiswa atau `DELETE /api/v1/students/{nim}`)
 ikut menghapus foto enrollment dan foto scannya dari Garage.
 
-Foto enrollment dibuka lewat tombol **Lihat foto** (foto pertama) dan
-nomor **2–6** di sebelahnya (pose lain) di halaman Mahasiswa. Tombolnya
-muncul hanya bila foto tersimpan di Garage; enrollment yang dibuat sebelum
-`S3_*` diisi tidak punya foto. Foto scan dibuka dari kolom **Foto**
-di halaman Log. Belum ada: enrollment ulang otomatis dari foto tersimpan.
+Foto preview enrollment dibuka lewat tombol **Lihat foto** di halaman
+Mahasiswa. Enrollment UI menyimpan satu frame preview, sedangkan integrasi
+alternatif berbasis foto dapat menyimpan beberapa foto. Tombol muncul hanya
+bila foto tersimpan di Garage; enrollment yang dibuat sebelum `S3_*` diisi
+tidak punya foto. Foto scan dibuka dari kolom **Foto** di halaman Log. Belum
+ada: enrollment ulang otomatis dari foto tersimpan.
 
-#### 9. Apa yang disimpan dari hasil Python
+#### 9. Pemisahan penyimpanan data wajah
 
-| Saat | Embedding dari Python | Yang disimpan |
+| Data | Pemilik penyimpanan | Informasi |
 | --- | --- | --- |
-| Enrollment (`/register`) | disimpan Go | `face_templates.encodings` (1–6 × 512 angka) + `template_count`, `dimension`, `detection_confidences`, `image_key(s)`, waktu |
-| Scan perangkat (`/embed`, 1–6 frame) | **tidak** disimpan; hanya dipakai untuk pencocokan lalu dibuang | `scan_events`: `student_id` kandidat, `confidence` (cosine similarity), `status`, `review_reason`, `frames_total/with_face/matched`, `image_key` (satu frame bukti) |
+| NIM dan embedding enrollment | database methics-face | sumber tunggal enrollment dan identifikasi; vektor tidak pernah dikirim ke Go |
+| Status enrollment | methics-face `/subjects/{nim}` | Go membaca status tanpa mengambil embedding |
+| Foto enrollment audit (opsional) | Garage + MongoDB `face_images` | foto audit dan kuncinya saja, bukan template pengenal |
+| Hasil scan | MongoDB `scan_events` | NIM mahasiswa lokal, confidence, status, alasan tinjauan, jumlah frame, foto bukti opsional |
 
-Face Recognition Service tidak menjadi sumber data template enrollment;
-folder/cache model yang dikelola service bukan database enrollment. Template
-embedding tetap disimpan oleh Go di MongoDB.
+Folder/cache model di methics-face terpisah dari database enrollment.
+
+#### Migrasi dari enrollment lama
+
+Versi sebelumnya menyimpan embedding ArcFace di koleksi MongoDB Go
+`face_templates`. Embedding itu tidak dapat diimpor ke methics-face melalui
+API yang didokumentasikan, dan Go versi ini tidak lagi membacanya. Setelah
+deployment, mahasiswa lama akan tampak belum terdaftar sampai didaftarkan ulang
+melalui dashboard (video `/register`) atau integrasi foto alternatif
+`/register-image`. Ambil backup database sebelum migrasi;
+verifikasi `GET /subjects/{nim}` mengembalikan
+`enrolled_for_active_model: true` untuk mahasiswa yang sudah didaftarkan ulang.
+Setelah semua data lama yang diperlukan telah diverifikasi/diarsipkan, operator
+dapat menghapus koleksi legacy `face_templates` secara terencana. Jangan
+menghapusnya sebelum re-enrollment selesai; foto Garage lama yang kuncinya
+tersimpan di koleksi tersebut bukan lagi bagian dari status enrollment baru.
 
 
 ## Spesifikasi Kebutuhan
@@ -3090,7 +3046,7 @@ Riwayat revisi:
 | 0.6 | 2026-10-26 | Hapus mahasiswa (FR-STU-10), buat & hapus akun dosen (FR-AUTH-09, FR-AUTHZ-06 sebagian); matriks dihitung ulang | ISI: |
 | 0.5 | 2026-10-26 | Firmware perangkat ESP32 + ESP32-CAM (UART); IF-HW-01/04 diperbarui, tambah IF-HW-05 | ISI: |
 | 0.4 | 2026-10-26 | Penyimpanan foto wajah di object storage S3 (Garage) dengan retensi; tambah FR-BIO-11, IF-SW-06, NFR-REL-07; bug cakupan log (FR-LOG-01) diperbaiki; status privasi & test diperbarui; matriks dihitung ulang | ISI: |
-| 0.3 | 2026-10-26 | Face service Python (SCRFD + ArcFace) terhubung ke Go; penyimpanan & pencocokan embedding di Go; status biometrik diperbarui; tambah FR-BIO-10 | ISI: |
+| 0.3 | 2026-10-26 | Face service Python (SCRFD + ArcFace) terhubung ke Go; enrollment dan identifikasi saat itu dikelola Go; status biometrik diperbarui; tambah FR-BIO-10 | ISI: |
 | 0.2 | 2026-10-21 | Selaras dengan MongoDB; tambah log pemindaian (FR-LOG), heartbeat perangkat (FR-DEV-16); status biometrik diturunkan ke `[SEBAGIAN]` karena face service belum ada di repo; matriks dihitung ulang | ISI: |
 
 #### 1. Pendahuluan
@@ -3123,9 +3079,9 @@ Di luar cakupan:
 | --- | --- |
 | Staf | Pengguna ber-akun: `administrator` atau `dosen` |
 | Mahasiswa | Subjek absensi; record akademik, **bukan** akun aplikasi |
-| Enrollment | Pendaftaran template wajah seorang mahasiswa (1–6 pose) |
+| Enrollment | Pendaftaran wajah mahasiswa melalui video 5–15 detik (UI merekam 10 detik), atau 1–6 foto melalui API alternatif |
 | Embedding | Vektor numerik fitur wajah (512 dimensi pada implementasi ini, ArcFace R50) |
-| Template wajah | Embedding tersimpan untuk seorang mahasiswa (`encodings` 1–6 pose) |
+| Template wajah | Satu atau beberapa embedding untuk mahasiswa, dikelola oleh methics-face |
 | Scan | Satu pengiriman capture multi-frame dari perangkat dan keputusannya |
 | Liveness | Bukti bahwa wajah berasal dari orang hidup, bukan foto |
 | HMAC | Kode autentikasi pesan berbasis hash untuk menandatangani request |
@@ -3156,9 +3112,10 @@ Bagian 7 matriks keterlacakan; Bagian 8 daftar hal yang harus diputuskan.
 Sistem baru yang menggantikan pencatatan absensi manual. Terdiri dari:
 
 ```text
-Perangkat ESP32-CAM ──► Backend Go ──► Layanan verifikasi wajah (Python, stateless)
+Perangkat ESP32-CAM ──► Backend Go ──► methics-face (Python + database wajah sendiri)
 Perangkat ESP8266 ───►     │
-(heartbeat)                ├──► Basis data (MongoDB): template, absensi
+(heartbeat)                ├──► MongoDB Go: absensi/akademik
+                            └──► methics-face DB: enrollment wajah
                            └──► Object storage S3 (Garage): foto wajah (opsional)
 Staf (browser) ──────► Backend Go (halaman + API)
 ```
@@ -3277,8 +3234,8 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 | FR-STU-04 | Administrator dapat menambah mahasiswa (nama, NIM, kelas) | W | `[TERSEDIA]` |
 | FR-STU-05 | Kesalahan validasi ditampilkan pada form (inline), bukan halaman error | W | `[TERSEDIA]` |
 | FR-STU-06 | NIM unik; penambahan dengan NIM ganda ditolak dengan pesan jelas | W | `[TERSEDIA]` |
-| FR-STU-07 | Administrator dapat melakukan enrollment wajah mahasiswa | W | `[TERSEDIA]` (1–6 foto pose berbeda; validasi konsistensi pose & anti-duplikasi) |
-| FR-STU-08 | Enrollment gagal (wajah tidak terdeteksi/service mati/pose inkonsisten) memberi pesan yang dapat ditindaklanjuti per foto | W | `[TERSEDIA]` |
+| FR-STU-07 | Administrator dapat melakukan enrollment wajah mahasiswa | W | `[TERSEDIA]` (video 10 detik dari kamera; methics-face memvalidasi kualitas dan anti-duplikasi; API alternatif menerima 1–6 foto) |
+| FR-STU-08 | Enrollment gagal (wajah/kualitas tidak memadai atau service mati) memberi pesan yang dapat ditindaklanjuti | W | `[TERSEDIA]` |
 | FR-STU-09 | Administrator dapat mengubah data mahasiswa | S | `[BELUM]` |
 | FR-STU-10 | Administrator dapat menghapus/menonaktifkan mahasiswa | S | `[TERSEDIA]` (hapus beserta template wajah, foto, dan riwayat scan; nonaktifkan belum) |
 | FR-STU-11 | Mahasiswa dapat diimpor secara massal (unggah CSV) | B | `[BELUM]` |
@@ -3323,9 +3280,9 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 
 | ID | Kebutuhan | Pri | Status |
 | --- | --- | --- | --- |
-| FR-BIO-01 | Enrollment memerlukan tepat satu wajah terdeteksi pada tiap foto (1–6 pose) | W | `[TERSEDIA]` |
-| FR-BIO-02 | Disimpan sebagai embedding (bukan gambar mentah) | W | `[TERSEDIA]` (ArcFace 512-d, array `encodings`) |
-| FR-BIO-03 | Pencocokan 1:N dengan ambang batas | W | `[TERSEDIA]` (cosine similarity di Go, default 0.45, pose terbaik) |
+| FR-BIO-01 | Enrollment video harus menghasilkan identitas konsisten; alternatif foto memvalidasi setiap foto (1–6 file) | W | `[TERSEDIA]` |
+| FR-BIO-02 | Disimpan sebagai embedding (bukan gambar mentah) | W | `[TERSEDIA]` (embedding disimpan di database methics-face, tidak dikirim ke Go) |
+| FR-BIO-03 | Pencocokan 1:N dengan ambang batas | W | `[TERSEDIA]` (methics-face mengidentifikasi NIM dan mengembalikan status) |
 | FR-BIO-04 | Hasil cocok menghasilkan identitas kandidat + skor keyakinan | W | `[TERSEDIA]` |
 | FR-BIO-05 | Ambang batas dikalibrasi terhadap data nyata (FRR/FAR) | W | `[BELUM]` |
 | FR-BIO-06 | Pencocokan dapat dibatasi ke kandidat kelas terkait | S | `[BELUM]` |
@@ -3333,7 +3290,7 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 | FR-BIO-08 | Persetujuan (consent), masa retensi, dan prosedur penghapusan biometrik | W | `[SEBAGIAN]` (retensi otomatis foto scan 30/90 hari; penghapusan data biometrik per mahasiswa tersedia lewat hapus mahasiswa; consent belum) |
 | FR-BIO-09 | Template biometrik dienkripsi saat disimpan | W | `[BELUM]` |
 | FR-BIO-10 | Satu wajah tidak dapat didaftarkan pada dua NIM berbeda | S | `[TERSEDIA]` |
-| FR-BIO-11 | Foto enrollment (semua pose) & scan disimpan di object storage privat dan hanya dapat dilihat staf berwenang (dosen: kelasnya) | S | `[TERSEDIA]` (Garage; tautan foto di halaman Mahasiswa & Log) |
+| FR-BIO-11 | Foto preview enrollment atau foto dari API alternatif, serta scan, disimpan privat dan hanya dapat dilihat staf berwenang (dosen: kelasnya) | S | `[TERSEDIA]` (Garage; tautan foto di halaman Mahasiswa & Log) |
 
 ##### 3.9 API integrasi
 
@@ -3376,9 +3333,9 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 
 | ID | Antarmuka | Detail | Status |
 | --- | --- | --- | --- |
-| IF-SW-01 | Backend ↔ Layanan wajah | HTTP internal bertoken; `GET /health`, `POST /embed` (scan), `POST /register` (satu request per pose secara paralel saat enrollment; dua inferensi bersamaan) → embedding 512-d; endpoint manajemen model hanya melalui backend Go | `[TERSEDIA]` |
+| IF-SW-01 | Backend ↔ Layanan wajah | HTTP internal; endpoint API dan manajemen model melalui Go memerlukan bearer, kecuali `/health` | `[TERSEDIA]` |
 | IF-SW-02 | Backend ↔ Basis data | MongoDB (driver Go resmi v1.17) | `[TERSEDIA]` |
-| IF-SW-05 | Penyimpanan template wajah | Go menulis `face_templates`; layanan wajah stateless | `[TERSEDIA]` |
+| IF-SW-05 | Penyimpanan template wajah | Methics-face memiliki database NIM dan embedding; Go hanya menyimpan data akademik/absensi dan metadata foto audit | `[TERSEDIA]` |
 | IF-SW-03 | Browser ↔ Backend | HTML/htmx + JSON `/api/v1` | `[TERSEDIA]` |
 | IF-SW-06 | Backend ↔ Object storage | S3 API (SigV4, gaya path) ke Garage; `PUT/GET/DELETE` objek, `HEAD` bucket | `[TERSEDIA]` (opsional) |
 | IF-SW-04 | `ISI:` Backend ↔ SIAKAD/SSO kampus | ISI: | TBD |
@@ -3408,7 +3365,7 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 | ID | Kebutuhan | Target | Status |
 | --- | --- | --- | --- |
 | NFR-PERF-01 | Batas ukuran gambar yang diterima | 8 MB | `[TERSEDIA]` |
-| NFR-PERF-02 | Timeout panggilan ke layanan wajah | `/embed` 15 detik; enrollment 15 detik per gelombang inferensi, maksimal 45 detik untuk 6 foto | `[TERSEDIA]` |
+| NFR-PERF-02 | Timeout panggilan ke layanan wajah | `/identify` 10 detik per frame; `/register` 60 detik; `/register-image` 30 detik; scan multi-frame maksimal 70 detik | `[TERSEDIA]` |
 | NFR-PERF-03 | Waktu muat halaman dashboard | `ISI:` (mis. < 2 s pada LAN) | TBD |
 | NFR-PERF-04 | Throughput scan bersamaan | `ISI:` (mis. N per menit) | TBD |
 | NFR-PERF-05 | Latensi checkout absensi | `ISI:` | TBD |
@@ -3436,7 +3393,7 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 | ID | Kebutuhan | Status |
 | --- | --- | --- |
 | NFR-PRIV-01 | Template wajah tidak dikirim ke browser; foto hanya untuk staf berwenang | `[TERSEDIA]` |
-| NFR-PRIV-02 | Foto tidak disimpan permanen | `[SEBAGIAN]` (foto scan berretensi 30/90 hari; foto enrollment disimpan selama template ada; dapat dimatikan dengan mengosongkan `S3_*`) |
+| NFR-PRIV-02 | Foto tidak disimpan permanen | `[SEBAGIAN]` (foto scan berretensi 30/90 hari; preview/foto audit enrollment disimpan selama template ada; dapat dimatikan dengan mengosongkan `S3_*`) |
 | NFR-PRIV-03 | Persetujuan (consent) penggunaan biometrik | `[BELUM]` |
 | NFR-PRIV-04 | Masa retensi & penghapusan data biometrik | `[TERSEDIA]` (retensi otomatis foto scan 30/90 hari di Garage; penghapusan mahasiswa oleh administrator menghapus template wajah, foto enrollment, foto scan, dan log scan terkait secara menyeluruh) |
 | NFR-PRIV-05 | Enkripsi at-rest untuk template & backup | `[BELUM]` |

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"regexp"
@@ -29,21 +30,10 @@ type Config struct {
 	FaceServiceURL   string
 	FaceServiceToken string
 	DeviceToken      string
-	// SimThreshold adalah ambang cosine similarity ArcFace untuk menyatakan
-	// wajah cocok (FACE_SIM_THRESHOLD, default 0.45 = SIM_THRESHOLD face service).
-	SimThreshold float64
-	// PoseThreshold adalah ambang kemiripan antar-foto dalam satu enrollment
-	// (FACE_POSE_THRESHOLD, default 0.30). Lebih longgar dari SimThreshold
-	// karena foto kiri/kanan/atas/bawah wajar kurang mirip dengan foto depan,
-	// tetapi tetap jauh di atas kemiripan dua orang berbeda.
-	PoseThreshold float64
 	// ScanMinMatchFrames: jumlah frame minimal yang cocok dengan mahasiswa
 	// yang sama agar scan langsung Hadir tanpa bukti liveness dari perangkat
 	// (SCAN_MIN_MATCH_FRAMES, default 2). Lihat scan.go.
 	ScanMinMatchFrames int
-	// FaceServiceTimeout membatasi panggilan /embed. Enrollment paralel
-	// memperpanjang batas berdasarkan jumlah batch inferensi.
-	FaceServiceTimeout time.Duration
 	// ImageStorage adalah koneksi S3 (Garage) untuk foto wajah; kosong =
 	// foto tidak disimpan.
 	ImageStorage storage.Config
@@ -87,6 +77,7 @@ type ScanEvent struct {
 	ClassID      string
 	ClassName    string
 	ScannedAt    string
+	FaceVerified bool
 	Status       string
 	Confidence   float64
 	ReviewReason string
@@ -99,20 +90,9 @@ type ScanEvent struct {
 }
 
 func New(db *store.Database, config Config) *Server {
-	if config.SimThreshold <= 0 || config.SimThreshold > 1 {
-		config.SimThreshold = 0.45
-	}
-	if config.PoseThreshold <= 0 || config.PoseThreshold > 1 {
-		config.PoseThreshold = 0.30
-	}
-	if config.FaceServiceTimeout <= 0 {
-		config.FaceServiceTimeout = 15 * time.Second
-	}
 	if config.ScanMinMatchFrames <= 0 {
 		config.ScanMinMatchFrames = 2
 	}
-	// Batas waktu diatur per panggilan lewat context (lihat face.go), karena
-	// enrollment 6 foto butuh waktu lebih lama daripada satu scan.
 	return &Server{
 		db:     db,
 		config: config,
@@ -300,6 +280,10 @@ func todayRangeUTC() (string, string) {
 }
 
 func (s *Server) classOverview(ctx context.Context, user principal) ([]ClassRow, error) {
+	return s.classOverviewWithEnrollment(ctx, user, true)
+}
+
+func (s *Server) classOverviewWithEnrollment(ctx context.Context, user principal, includeEnrollment bool) ([]ClassRow, error) {
 	classFilter := bson.M{}
 	if user.role == "dosen" {
 		if len(user.classes) == 0 {
@@ -330,22 +314,29 @@ func (s *Server) classOverview(ctx context.Context, user principal) ([]ClassRow,
 			return nil, err
 		}
 
-		sCur, err := s.db.Collection("students").Find(ctx, bson.M{"class_id": c.ID}, options.Find().SetProjection(bson.M{"_id": 1}))
-		var studentIDs []string
-		if err == nil {
+		enrolledCount := 0
+		if includeEnrollment {
+			sCur, err := s.db.Collection("students").Find(ctx, bson.M{"class_id": c.ID}, options.Find().SetProjection(bson.M{"nim": 1}))
+			if err != nil {
+				return nil, err
+			}
 			var stDocs []struct {
-				ID string `bson:"_id"`
+				NIM string `bson:"nim"`
 			}
-			if err := sCur.All(ctx, &stDocs); err == nil {
-				for _, st := range stDocs {
-					studentIDs = append(studentIDs, st.ID)
-				}
+			if err := sCur.All(ctx, &stDocs); err != nil {
+				sCur.Close(ctx)
+				return nil, err
 			}
-		}
-
-		var enrolledCount int64
-		if len(studentIDs) > 0 {
-			enrolledCount, _ = s.db.Collection("face_templates").CountDocuments(ctx, bson.M{"student_id": bson.M{"$in": studentIDs}})
+			sCur.Close(ctx)
+			studentNIMs := make([]string, 0, len(stDocs))
+			for _, student := range stDocs {
+				studentNIMs = append(studentNIMs, student.NIM)
+			}
+			enrollments, err := s.faceEnrollmentStatuses(ctx, studentNIMs)
+			if err != nil {
+				return nil, err
+			}
+			enrolledCount = len(enrollments)
 		}
 
 		distinctPresent, err := s.db.Collection("scan_events").Distinct(ctx, "student_id", bson.M{
@@ -366,7 +357,7 @@ func (s *Server) classOverview(ctx context.Context, user principal) ([]ClassRow,
 			ID:           c.ID,
 			Name:         c.Name,
 			StudentCount: int(studentCount),
-			Enrolled:     int(enrolledCount),
+			Enrolled:     enrolledCount,
 			Present:      presentCount,
 		}
 		if row.StudentCount > 0 {
@@ -454,6 +445,10 @@ func (s *Server) ClassRows(ctx context.Context, role string, classes []string) (
 	return s.classOverview(ctx, principal{role: role, classes: classes})
 }
 
+func (s *Server) DashboardClassRows(ctx context.Context, role string, classes []string) ([]ClassRow, error) {
+	return s.classOverviewWithEnrollment(ctx, principal{role: role, classes: classes}, false)
+}
+
 func (s *Server) StudentCount(ctx context.Context, role string, classes []string) (int, error) {
 	return s.countStudents(ctx, principal{role: role, classes: classes})
 }
@@ -535,6 +530,7 @@ func (s *Server) fetchScanEvents(ctx context.Context, filter bson.M, limit int64
 		ClassID      string  `bson:"class_id"`
 		DeviceID     string  `bson:"device_id"`
 		ScannedAt    string  `bson:"scanned_at"`
+		FaceVerified bool    `bson:"face_verified"`
 		Status       string  `bson:"status"`
 		Confidence   float64 `bson:"confidence"`
 		ReviewReason string  `bson:"review_reason"`
@@ -615,6 +611,7 @@ func (s *Server) fetchScanEvents(ctx context.Context, filter bson.M, limit int64
 			ClassID:      doc.ClassID,
 			ClassName:    className,
 			ScannedAt:    doc.ScannedAt,
+			FaceVerified: doc.FaceVerified,
 			Status:       doc.Status,
 			Confidence:   doc.Confidence,
 			ReviewReason: doc.ReviewReason,
@@ -664,6 +661,7 @@ func scanEventsToMaps(events []ScanEvent) []map[string]any {
 			"student":      map[string]any{"nim": event.StudentNIM, "name": event.StudentName},
 			"class":        map[string]any{"id": event.ClassID, "name": event.ClassName},
 			"scannedAt":    event.ScannedAt,
+			"faceVerified": event.FaceVerified,
 			"status":       event.Status,
 			"confidence":   event.Confidence,
 			"reviewReason": event.ReviewReason,
@@ -678,19 +676,20 @@ func scanEventsToMaps(events []ScanEvent) []map[string]any {
 // RosterEntry adalah satu baris roster mahasiswa: identitas, kelas, dan status
 // scan terakhir hari ini. Dipakai endpoint JSON dashboard dan fragment /mahasiswa.
 type RosterEntry struct {
-	StudentID     string
-	StudentNIM    string
-	StudentName   string
-	ClassID       string
-	ClassName     string
-	ScannedAt     *string
-	FaceVerified  bool
-	FaceEnrolled  bool
-	FaceImageURL  string   // URL foto enrollment pertama (kosong bila tidak tersimpan di Garage)
-	FaceImageURLs []string // URL semua foto enrollment (1–6)
-	FaceTemplates int      // jumlah embedding pose yang tersimpan (0 = belum enrollment)
-	DeviceID      string
-	Status        string
+	StudentID           string
+	StudentNIM          string
+	StudentName         string
+	ClassID             string
+	ClassName           string
+	ScannedAt           *string
+	FaceVerified        bool
+	FaceEnrollmentKnown bool
+	FaceEnrolled        bool
+	FaceImageURL        string   // URL foto enrollment pertama (kosong bila tidak tersimpan di Garage)
+	FaceImageURLs       []string // URL semua foto enrollment (1–6)
+	FaceTemplates       int      // jumlah embedding pose yang tersimpan (0 = belum enrollment)
+	DeviceID            string
+	Status              string
 }
 
 var (
@@ -705,6 +704,10 @@ var (
 // Roster mengembalikan roster mahasiswa ber-scope role untuk fragment htmx.
 func (s *Server) Roster(ctx context.Context, role string, classes []string) ([]RosterEntry, error) {
 	return s.dashboardAttendance(ctx, principal{role: role, classes: classes})
+}
+
+func (s *Server) RosterForDisplay(ctx context.Context, role string, classes []string) ([]RosterEntry, bool, error) {
+	return s.dashboardAttendanceWithEnrollment(ctx, principal{role: role, classes: classes}, true)
 }
 
 // nimPattern: NIM berupa 9 digit angka, mis. 241011001 (2 digit angkatan +
@@ -758,47 +761,55 @@ func (s *Server) CreateStudent(ctx context.Context, name, nim, classID string) (
 	return id, nil
 }
 
-// EnrollFace mengirim 1–6 foto enrollment (pose berbeda) ke face service
-// (POST /register), memvalidasi hasilnya, lalu menyimpan semua embedding
-// sebagai template mahasiswa dengan NIM tersebut. Bila penyimpanan foto aktif,
-// foto-fotonya juga disimpan ke Garage (result["imageStored"]); kegagalan
-// foto tidak menggagalkan enrollment.
-// Error yang mungkin: ErrStudentNotFound, ErrInvalidImage, ErrTooManyPhotos,
-// ErrNoFace, ErrInconsistentFaces, ErrFaceAlreadyEnrolled (map berisi
-// conflictNim), ErrFaceService. Error per foto dibungkus *PhotoError
-// (lihat PhotoNumber).
-func (s *Server) EnrollFace(ctx context.Context, nim string, images []EnrollImage) (map[string]any, error) {
+// EnrollFace mengirim foto ke endpoint alternatif /register-image.
+func (s *Server) EnrollFace(ctx context.Context, nim string, images []EnrollImage, confirmTwinOf ...string) (map[string]any, error) {
+	return s.performFaceEnrollment(ctx, nim, images, confirmTwinOf, "foto", func(ctx context.Context, nim, twinNIM string) (map[string]any, error) {
+		return s.registerStudentFace(ctx, nim, twinNIM, images)
+	})
+}
+
+// EnrollFaceVideo mengirim video ke endpoint utama /register dan menyimpan
+// satu frame preview sebagai foto audit bila object storage diaktifkan.
+func (s *Server) EnrollFaceVideo(ctx context.Context, nim string, video EnrollVideo, confirmTwinOf ...string) (map[string]any, error) {
+	var auditImages []EnrollImage
+	if len(video.Preview) > 0 {
+		auditImages = []EnrollImage{{Data: video.Preview, Filename: "enrollment-preview.jpg"}}
+	}
+	return s.performFaceEnrollment(ctx, nim, auditImages, confirmTwinOf, "video", func(ctx context.Context, nim, twinNIM string) (map[string]any, error) {
+		return s.registerStudentFaceVideo(ctx, nim, twinNIM, video)
+	})
+}
+
+func (s *Server) performFaceEnrollment(ctx context.Context, nim string, auditImages []EnrollImage, confirmTwinOf []string, mediaType string, register func(context.Context, string, string) (map[string]any, error)) (map[string]any, error) {
 	nim = strings.ToUpper(strings.TrimSpace(nim))
+	if !ValidNIM(nim) {
+		return nil, ErrInvalidNIM
+	}
+	twinNIM := ""
+	if len(confirmTwinOf) > 0 {
+		twinNIM = strings.ToUpper(strings.TrimSpace(confirmTwinOf[0]))
+	}
+	if twinNIM != "" && (!ValidNIM(twinNIM) || twinNIM == nim) {
+		return nil, ErrInvalidTwinConfirm
+	}
 	var student struct {
 		ID string `bson:"_id"`
 	}
-	err := s.db.Collection("students").FindOne(ctx, bson.M{"nim": nim}).Decode(&student)
-	if err != nil {
+	if err := s.db.Collection("students").FindOne(ctx, bson.M{"nim": nim}).Decode(&student); err != nil {
 		return nil, ErrStudentNotFound
 	}
 	started := time.Now()
-	result, err := s.enrollEmbeddings(ctx, student.ID, images)
+	result, err := register(ctx, nim, twinNIM)
 	if err != nil {
-		log.Printf("enrollment %s gagal (%d foto, %s): %v %v", nim, len(images), time.Since(started).Round(time.Millisecond), err, result)
+		log.Printf("enrollment %s gagal (%s, %s): %v %v", nim, mediaType, time.Since(started).Round(time.Millisecond), err, result)
 	} else {
-		log.Printf("enrollment %s berhasil: %d foto dalam %s", nim, len(images), time.Since(started).Round(time.Millisecond))
-	}
-	if errors.Is(err, ErrFaceAlreadyEnrolled) {
-		if otherID, ok := result["conflictStudentId"].(string); ok {
-			var other struct {
-				NIM string `bson:"nim"`
-			}
-			if s.db.Collection("students").FindOne(ctx, bson.M{"_id": otherID}).Decode(&other) == nil {
-				result["conflictNim"] = other.NIM
-			}
-		}
-		return result, err
+		log.Printf("enrollment %s berhasil (%s) dalam %s", nim, mediaType, time.Since(started).Round(time.Millisecond))
 	}
 	if err != nil {
 		return result, err
 	}
-	if s.images != nil {
-		keys := s.storeEnrollmentImages(ctx, student.ID, images)
+	if s.images != nil && len(auditImages) > 0 {
+		keys := s.storeEnrollmentImages(ctx, student.ID, auditImages)
 		result["imageStored"] = len(keys) > 0
 		if len(keys) > 0 {
 			urls := make([]string, len(keys))
@@ -811,13 +822,98 @@ func (s *Server) EnrollFace(ctx context.Context, nim string, images []EnrollImag
 	return result, nil
 }
 
-// EnrollRequestTimeout adalah batas waktu baca/tulis satu request
-// enrollment (unggah foto + /register + simpan ke Garage).
+// EnrollRequestTimeout adalah batas waktu baca/tulis request enrollment,
+// termasuk unggahan video dan penyimpanan preview audit.
 const EnrollRequestTimeout = 3 * time.Minute
 
-// ReadEnrollImages membaca 1–6 foto enrollment (masing-masing maks 8 MB) dari
-// field multipart "images" (atau "image" untuk klien lama), dipakai endpoint
-// JSON dan fragment htmx.
+const (
+	MaxEnrollVideoBytes        = 8 << 20
+	maxEnrollVideoPreviewBytes = 512 << 10
+	maxEnrollVideoRequestBytes = 9 << 20
+)
+
+// ReadEnrollVideo membaca satu video WebM/MP4/MOV/AVI dan satu preview opsional.
+func ReadEnrollVideo(w http.ResponseWriter, r *http.Request) (EnrollVideo, error) {
+	controller := http.NewResponseController(w)
+	deadline := time.Now().Add(EnrollRequestTimeout)
+	_ = controller.SetReadDeadline(deadline)
+	_ = controller.SetWriteDeadline(deadline)
+	r.Body = http.MaxBytesReader(w, r.Body, maxEnrollVideoRequestBytes)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		return EnrollVideo{}, errors.New("kirim video WebM/MP4 berdurasi 5–15 detik dengan ukuran maksimal 8 MB")
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	videos := r.MultipartForm.File["video"]
+	if len(videos) != 1 {
+		return EnrollVideo{}, errors.New("kirim tepat satu file video pada field video")
+	}
+	mediaType, _, err := mime.ParseMediaType(videos[0].Header.Get("Content-Type"))
+	if err != nil {
+		return EnrollVideo{}, ErrInvalidVideo
+	}
+	extension := ""
+	switch mediaType {
+	case "video/webm":
+		extension = "webm"
+	case "video/mp4":
+		extension = "mp4"
+	case "video/quicktime":
+		extension = "mov"
+	case "video/x-msvideo":
+		extension = "avi"
+	case "application/octet-stream":
+		filename := strings.ToLower(videos[0].Filename)
+		for _, candidate := range []string{"webm", "mp4", "mov", "avi"} {
+			if strings.HasSuffix(filename, "."+candidate) {
+				extension = candidate
+				break
+			}
+		}
+	}
+	if extension == "" {
+		return EnrollVideo{}, errors.New("format video harus WebM, MP4, MOV, atau AVI")
+	}
+	videoFile, err := videos[0].Open()
+	if err != nil {
+		return EnrollVideo{}, errors.New("file video tidak dapat dibaca")
+	}
+	video, readErr := io.ReadAll(io.LimitReader(videoFile, MaxEnrollVideoBytes+1))
+	closeErr := videoFile.Close()
+	if readErr != nil || closeErr != nil || len(video) == 0 {
+		return EnrollVideo{}, ErrInvalidVideo
+	}
+	if len(video) > MaxEnrollVideoBytes {
+		return EnrollVideo{}, ErrVideoTooLarge
+	}
+
+	var preview []byte
+	previews := r.MultipartForm.File["preview"]
+	if len(previews) > 1 {
+		return EnrollVideo{}, errors.New("kirim maksimal satu foto preview")
+	}
+	if len(previews) == 1 {
+		previewFile, err := previews[0].Open()
+		if err != nil {
+			return EnrollVideo{}, errors.New("foto preview tidak dapat dibaca")
+		}
+		preview, readErr = io.ReadAll(io.LimitReader(previewFile, maxEnrollVideoPreviewBytes+1))
+		closeErr = previewFile.Close()
+		if readErr != nil || closeErr != nil || len(preview) == 0 || len(preview) > maxEnrollVideoPreviewBytes {
+			return EnrollVideo{}, errors.New("foto preview kosong atau melebihi 512 KB")
+		}
+		switch http.DetectContentType(preview) {
+		case "image/jpeg", "image/png", "image/webp":
+		default:
+			return EnrollVideo{}, errors.New("foto preview harus berupa JPEG, PNG, atau WebP")
+		}
+	}
+	return EnrollVideo{Data: video, Filename: "enrollment." + extension, Preview: preview}, nil
+}
+
+// ReadEnrollImages membaca 1–6 foto untuk klien yang memakai endpoint alternatif
+// /register-image.
 func ReadEnrollImages(w http.ResponseWriter, r *http.Request) ([]EnrollImage, error) {
 	// ReadTimeout/WriteTimeout server (15 s) terlalu pendek untuk mengunggah
 	// dan memproses 6 foto HP; perpanjang khusus request enrollment.
@@ -860,23 +956,24 @@ func rosterToMaps(entries []RosterEntry) []map[string]any {
 			scanTime = *entry.ScannedAt
 		}
 		result = append(result, map[string]any{
-			"student":       map[string]any{"id": entry.StudentID, "nim": entry.StudentNIM, "name": entry.StudentName},
-			"class":         map[string]any{"id": entry.ClassID, "name": entry.ClassName},
-			"scannedAt":     scanTime,
-			"faceVerified":  entry.FaceVerified,
-			"faceEnrolled":  entry.FaceEnrolled,
-			"faceImageUrl":  entry.FaceImageURL,
-			"faceImageUrls": entry.FaceImageURLs,
-			"faceTemplates": entry.FaceTemplates,
-			"deviceId":      entry.DeviceID,
-			"status":        entry.Status,
+			"student":             map[string]any{"id": entry.StudentID, "nim": entry.StudentNIM, "name": entry.StudentName},
+			"class":               map[string]any{"id": entry.ClassID, "name": entry.ClassName},
+			"scannedAt":           scanTime,
+			"faceVerified":        entry.FaceVerified,
+			"faceEnrollmentKnown": entry.FaceEnrollmentKnown,
+			"faceEnrolled":        entry.FaceEnrolled,
+			"faceImageUrl":        entry.FaceImageURL,
+			"faceImageUrls":       entry.FaceImageURLs,
+			"faceTemplates":       entry.FaceTemplates,
+			"deviceId":            entry.DeviceID,
+			"status":              entry.Status,
 		})
 	}
 	return result
 }
 
 func (s *Server) dashboardClasses(ctx context.Context, user principal) ([]map[string]any, error) {
-	rows, err := s.classOverview(ctx, user)
+	rows, err := s.classOverviewWithEnrollment(ctx, user, false)
 	if err != nil {
 		return nil, err
 	}
@@ -893,17 +990,22 @@ func (s *Server) dashboardClasses(ctx context.Context, user principal) ([]map[st
 }
 
 func (s *Server) dashboardAttendance(ctx context.Context, user principal) ([]RosterEntry, error) {
+	entries, _, err := s.dashboardAttendanceWithEnrollment(ctx, user, false)
+	return entries, err
+}
+
+func (s *Server) dashboardAttendanceWithEnrollment(ctx context.Context, user principal, tolerateFaceServiceFailure bool) ([]RosterEntry, bool, error) {
 	classFilter := bson.M{}
 	if user.role == "dosen" {
 		if len(user.classes) == 0 {
-			return []RosterEntry{}, nil
+			return []RosterEntry{}, true, nil
 		}
 		classFilter["_id"] = bson.M{"$in": user.classes}
 	}
 
 	cCur, err := s.db.Collection("classes").Find(ctx, classFilter, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer cCur.Close(ctx)
 
@@ -912,7 +1014,7 @@ func (s *Server) dashboardAttendance(ctx context.Context, user principal) ([]Ros
 		Name string `bson:"name"`
 	}
 	if err := cCur.All(ctx, &classes); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	classIDs := make([]string, 0, len(classes))
@@ -922,7 +1024,7 @@ func (s *Server) dashboardAttendance(ctx context.Context, user principal) ([]Ros
 		classesMap[c.ID] = c.Name
 	}
 	if len(classIDs) == 0 {
-		return []RosterEntry{}, nil
+		return []RosterEntry{}, true, nil
 	}
 
 	stCur, err := s.db.Collection("students").Find(ctx,
@@ -930,7 +1032,7 @@ func (s *Server) dashboardAttendance(ctx context.Context, user principal) ([]Ros
 		options.Find().SetSort(bson.D{{Key: "class_id", Value: 1}, {Key: "nim", Value: 1}}),
 	)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer stCur.Close(ctx)
 
@@ -941,45 +1043,63 @@ func (s *Server) dashboardAttendance(ctx context.Context, user principal) ([]Ros
 		ClassID string `bson:"class_id"`
 	}
 	if err := stCur.All(ctx, &students); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(students) == 0 {
-		return []RosterEntry{}, nil
+		return []RosterEntry{}, true, nil
 	}
 
 	studentIDs := make([]string, 0, len(students))
+	studentNIMs := make([]string, 0, len(students))
 	for _, st := range students {
 		studentIDs = append(studentIDs, st.ID)
+		studentNIMs = append(studentNIMs, st.NIM)
 	}
 
-	// Embedding 512-d tidak diambil; roster cukup tahu jumlah pose dan kunci foto.
 	type faceInfo struct {
 		templates int
 		imageURLs []string
 	}
-	faceMap := make(map[string]faceInfo)
-	ftCur, err := s.db.Collection("face_templates").Find(ctx, bson.M{"student_id": bson.M{"$in": studentIDs}},
-		options.Find().SetProjection(bson.M{"student_id": 1, "image_key": 1, "image_keys": 1, "template_count": 1}))
-	if err == nil {
-		var ftList []struct {
-			StudentID     string   `bson:"student_id"`
-			ImageKey      string   `bson:"image_key"`
-			ImageKeys     []string `bson:"image_keys"`
-			TemplateCount int      `bson:"template_count"`
+	enrolledByNIM, err := s.faceEnrollmentStatuses(ctx, studentNIMs)
+	faceEnrollmentKnown := err == nil
+	if err != nil {
+		if !tolerateFaceServiceFailure {
+			return nil, false, err
 		}
-		if err := ftCur.All(ctx, &ftList); err == nil {
-			for _, ft := range ftList {
-				info := faceInfo{templates: max(ft.TemplateCount, 1)} // dokumen lama: 1 embedding
-				keys := ft.ImageKeys
-				if len(keys) == 0 && ft.ImageKey != "" {
-					keys = []string{ft.ImageKey}
-				}
-				for _, key := range keys {
-					info.imageURLs = append(info.imageURLs, ImageURL(key))
-				}
-				faceMap[ft.StudentID] = info
-			}
+		log.Printf("roster face enrollment status unavailable: %v", err)
+		enrolledByNIM = map[string]FaceSubject{}
+	}
+	faceMap := make(map[string]faceInfo, len(enrolledByNIM))
+	for _, st := range students {
+		if subject, enrolled := enrolledByNIM[st.NIM]; enrolled {
+			faceMap[st.ID] = faceInfo{templates: faceSubjectTemplateCount(subject)}
 		}
+	}
+	imageCursor, err := s.db.Collection("face_images").Find(ctx, bson.M{"student_id": bson.M{"$in": studentIDs}},
+		options.Find().SetProjection(bson.M{"student_id": 1, "image_key": 1, "image_keys": 1}))
+	if err != nil {
+		return nil, false, err
+	}
+	var imageDocs []struct {
+		StudentID string   `bson:"student_id"`
+		ImageKey  string   `bson:"image_key"`
+		ImageKeys []string `bson:"image_keys"`
+	}
+	if err := imageCursor.All(ctx, &imageDocs); err != nil {
+		imageCursor.Close(ctx)
+		return nil, false, err
+	}
+	imageCursor.Close(ctx)
+	for _, doc := range imageDocs {
+		info := faceMap[doc.StudentID]
+		keys := doc.ImageKeys
+		if len(keys) == 0 && doc.ImageKey != "" {
+			keys = []string{doc.ImageKey}
+		}
+		for _, key := range keys {
+			info.imageURLs = append(info.imageURLs, ImageURL(key))
+		}
+		faceMap[doc.StudentID] = info
 	}
 
 	startStr, endStr := todayRangeUTC()
@@ -1014,12 +1134,13 @@ func (s *Server) dashboardAttendance(ctx context.Context, user principal) ([]Ros
 	result := make([]RosterEntry, 0, len(students))
 	for _, st := range students {
 		entry := RosterEntry{
-			StudentID:   st.ID,
-			StudentNIM:  st.NIM,
-			StudentName: st.Name,
-			ClassID:     st.ClassID,
-			ClassName:   classesMap[st.ClassID],
-			Status:      "Belum hadir",
+			StudentID:           st.ID,
+			StudentNIM:          st.NIM,
+			StudentName:         st.Name,
+			ClassID:             st.ClassID,
+			ClassName:           classesMap[st.ClassID],
+			FaceEnrollmentKnown: faceEnrollmentKnown,
+			Status:              "Belum hadir",
 		}
 		if info, ok := faceMap[st.ID]; ok {
 			entry.FaceEnrolled = true
@@ -1043,7 +1164,7 @@ func (s *Server) dashboardAttendance(ctx context.Context, user principal) ([]Ros
 		}
 		result = append(result, entry)
 	}
-	return result, nil
+	return result, faceEnrollmentKnown, nil
 }
 
 func (s *Server) countStudents(ctx context.Context, user principal) (int, error) {
@@ -1059,30 +1180,34 @@ func (s *Server) countStudents(ctx context.Context, user principal) (int, error)
 }
 
 func (s *Server) countTemplates(ctx context.Context, user principal) (int, error) {
+	filter := bson.M{}
 	if user.role == "dosen" {
 		if len(user.classes) == 0 {
 			return 0, nil
 		}
-		sCur, err := s.db.Collection("students").Find(ctx, bson.M{"class_id": bson.M{"$in": user.classes}}, options.Find().SetProjection(bson.M{"_id": 1}))
-		if err != nil {
-			return 0, err
-		}
-		var stDocs []struct {
-			ID string `bson:"_id"`
-		}
-		_ = sCur.All(ctx, &stDocs)
-		if len(stDocs) == 0 {
-			return 0, nil
-		}
-		ids := make([]string, 0, len(stDocs))
-		for _, st := range stDocs {
-			ids = append(ids, st.ID)
-		}
-		count, err := s.db.Collection("face_templates").CountDocuments(ctx, bson.M{"student_id": bson.M{"$in": ids}})
-		return int(count), err
+		filter["class_id"] = bson.M{"$in": user.classes}
 	}
-	count, err := s.db.Collection("face_templates").CountDocuments(ctx, bson.M{})
-	return int(count), err
+	cursor, err := s.db.Collection("students").Find(ctx, filter, options.Find().SetProjection(bson.M{"nim": 1}))
+	if err != nil {
+		return 0, err
+	}
+	var students []struct {
+		NIM string `bson:"nim"`
+	}
+	if err := cursor.All(ctx, &students); err != nil {
+		cursor.Close(ctx)
+		return 0, err
+	}
+	cursor.Close(ctx)
+	nims := make([]string, 0, len(students))
+	for _, student := range students {
+		nims = append(nims, student.NIM)
+	}
+	enrollments, err := s.faceEnrollmentStatuses(ctx, nims)
+	if err != nil {
+		return 0, err
+	}
+	return len(enrollments), nil
 }
 
 func (s *Server) countScans(ctx context.Context, user principal) (int, int, error) {
@@ -1169,12 +1294,16 @@ func (s *Server) enrollFace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_image", err.Error())
 		return
 	}
-	response, err := s.EnrollFace(r.Context(), nim, images)
+	response, err := s.EnrollFace(r.Context(), nim, images, r.FormValue("confirm_twin_of"))
 	if err != nil {
 		status, code := http.StatusInternalServerError, "enroll_error"
 		switch {
 		case errors.Is(err, ErrStudentNotFound):
 			status, code = http.StatusNotFound, "student_not_found"
+		case errors.Is(err, ErrInvalidNIM):
+			status, code = http.StatusBadRequest, "invalid_nim"
+		case errors.Is(err, ErrInvalidTwinConfirm):
+			status, code = http.StatusBadRequest, "invalid_twin_confirmation"
 		case errors.Is(err, ErrInvalidImage), errors.Is(err, ErrTooManyPhotos):
 			status, code = http.StatusBadRequest, "invalid_image"
 		case errors.Is(err, ErrNoFace):
@@ -1183,6 +1312,8 @@ func (s *Server) enrollFace(w http.ResponseWriter, r *http.Request) {
 			status, code = http.StatusUnprocessableEntity, "inconsistent_faces"
 		case errors.Is(err, ErrFaceAlreadyEnrolled):
 			status, code = http.StatusConflict, "face_already_enrolled"
+		case errors.Is(err, ErrFaceRegistrationFailed):
+			status, code = http.StatusUnprocessableEntity, "face_registration_failed"
 		case errors.Is(err, ErrFaceService):
 			status, code = http.StatusBadGateway, "face_service_error"
 		}
@@ -1203,17 +1334,44 @@ func EnrollErrorMessage(err error, detail map[string]any) string {
 	switch {
 	case errors.Is(err, ErrStudentNotFound):
 		return "Mahasiswa tidak ditemukan."
+	case errors.Is(err, ErrInvalidNIM):
+		return "NIM harus 9 digit angka."
+	case errors.Is(err, ErrInvalidTwinConfirm):
+		return "NIM kembaran tidak valid atau sama dengan NIM mahasiswa ini."
 	case errors.Is(err, ErrTooManyPhotos):
 		return fmt.Sprintf("Maksimal %d foto per enrollment.", MaxEnrollPhotos)
+	case errors.Is(err, ErrInvalidVideo):
+		return "Video tidak dapat dibaca. Rekam ulang menggunakan format WebM atau MP4."
+	case errors.Is(err, ErrVideoTooLarge):
+		return "Ukuran video melebihi 8 MB. Rekam ulang dengan kualitas lebih rendah."
 	case errors.Is(err, ErrInvalidImage):
 		return "Gambar tidak dapat dibaca" + photo + "; unggah foto JPEG/PNG yang valid."
 	case errors.Is(err, ErrNoFace):
-		return "Tidak ada wajah yang terdeteksi" + photo + ". Gunakan foto wajah yang jelas dan terang."
+		return "Tidak ada wajah yang terdeteksi" + photo + ". Pastikan wajah terlihat jelas dan terang pada foto atau rekaman."
 	case errors.Is(err, ErrInconsistentFaces):
-		return "Wajah" + photo + " tidak cocok dengan foto pertama. Pastikan semua foto adalah mahasiswa yang sama."
+		return "Wajah" + photo + " tidak konsisten. Pastikan semua foto atau rekaman menampilkan mahasiswa yang sama."
 	case errors.Is(err, ErrFaceAlreadyEnrolled):
 		conflict, _ := detail["conflictNim"].(string)
-		return fmt.Sprintf("Wajah%s sudah terdaftar atas NIM %s; enrollment dibatalkan.", photo, conflict)
+		if conflict == "" {
+			return "Wajah mirip dengan mahasiswa yang sudah terdaftar. Periksa data atau konfirmasi jika mahasiswa ini kembar."
+		}
+		return fmt.Sprintf("Wajah%s mirip dengan mahasiswa NIM %s. Jika mereka kembar, lakukan konfirmasi pendaftaran.", photo, conflict)
+	case errors.Is(err, ErrFaceRegistrationFailed):
+		reason, _ := detail["reason"].(string)
+		switch reason {
+		case "ambiguous_face":
+			return "Pastikan hanya satu wajah yang terlihat jelas di depan kamera."
+		case "low_quality":
+			return "Wajah terlalu kecil, buram, atau miring. Dekatkan wajah, pastikan cahaya cukup, dan gerakkan kepala perlahan."
+		case "inconsistent_identity":
+			return "Rekam ulang dan pastikan orang yang sama terlihat sepanjang video."
+		case "twin_not_found":
+			return "NIM kembaran belum terdaftar. Daftarkan mahasiswa tersebut terlebih dahulu."
+		}
+		if message, ok := detail["detail"].(string); ok && message != "" {
+			return message
+		}
+		return "Pendaftaran wajah gagal. Pastikan wajah jelas dan coba lagi."
 	case errors.Is(err, ErrFaceService):
 		return "Face Service gagal memproses enrollment" + photo + ". Coba lagi; jika berulang, periksa log Go dan Python."
 	}
@@ -1269,9 +1427,8 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "faceVerification": face, "imageStorage": s.imageStorageHealth(r.Context())})
 }
 
-// faceHealth membaca GET /health Face Recognition Service, yang
-// mengembalikan {"status": "ok"|"initializing", "model_loaded": bool,
-// "det_model": "...", "rec_model": "..."}.
+// faceHealth membaca GET /health methics-face tanpa autentikasi.
+// Respons mencakup status, kesiapan model, database, dan nama model.
 func (s *Server) faceHealth(ctx context.Context) map[string]any {
 	offline := map[string]any{"online": false, "provider": "Python face service"}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -1279,9 +1436,6 @@ func (s *Server) faceHealth(ctx context.Context) map[string]any {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.config.FaceServiceURL, "/")+"/health", nil)
 	if err != nil {
 		return offline
-	}
-	if s.config.FaceServiceToken != "" {
-		request.Header.Set("Authorization", "Bearer "+s.config.FaceServiceToken)
 	}
 	response, err := s.client.Do(request)
 	if err != nil {
@@ -1295,6 +1449,7 @@ func (s *Server) faceHealth(ctx context.Context) map[string]any {
 	var data struct {
 		Status      string `json:"status"`
 		ModelLoaded bool   `json:"model_loaded"`
+		Database    string `json:"database"`
 		DetModel    string `json:"det_model"`
 		RecModel    string `json:"rec_model"`
 	}
@@ -1302,9 +1457,10 @@ func (s *Server) faceHealth(ctx context.Context) map[string]any {
 		return offline
 	}
 	result := map[string]any{
-		"online":   data.Status == "ok" && data.ModelLoaded,
+		"online":   data.Status == "ok" && data.ModelLoaded && data.Database == "ok",
 		"provider": "Python face service",
 	}
+	result["database"] = data.Database
 	if data.DetModel != "" {
 		result["detectionModel"] = data.DetModel
 	}
@@ -1384,10 +1540,7 @@ func ParseConfig() Config {
 		FaceServiceURL:     env("FACE_SERVICE_URL", "http://127.0.0.1:8000"),
 		FaceServiceToken:   os.Getenv("FACE_SERVICE_TOKEN"),
 		DeviceToken:        os.Getenv("DEVICE_TOKEN"),
-		SimThreshold:       envFloat("FACE_SIM_THRESHOLD", 0.45),
-		PoseThreshold:      envFloat("FACE_POSE_THRESHOLD", 0.30),
 		ScanMinMatchFrames: int(envFloat("SCAN_MIN_MATCH_FRAMES", 2)),
-		FaceServiceTimeout: time.Duration(envFloat("FACE_SERVICE_TIMEOUT_SECONDS", 15) * float64(time.Second)),
 		ImageStorage: storage.Config{
 			Endpoint:        strings.TrimSpace(os.Getenv("S3_ENDPOINT")),
 			Region:          env("S3_REGION", "garage"),

@@ -30,11 +30,11 @@ import (
 // menerima window saat ini sampai QRAcceptWindows-1 window sebelumnya (waktu
 // untuk mengisi NIM dan swafoto) plus satu window ke depan (selisih jam).
 //
-// Mahasiswa mengisi NIM dan mengambil 2–3 swafoto. Go mencocokkan frame 1:N
-// seperti scan perangkat (matchFrames + decideFrames), lalu mensyaratkan
-// mahasiswa yang cocok SAMA dengan NIM yang diisi. Ini tetap BUKAN
-// anti-spoof: QR yang diteruskan dalam masa berlakunya bisa dipakai dari
-// tempat lain oleh pemilik wajah itu sendiri.
+// Mahasiswa mengisi NIM dan mengambil 2–3 swafoto. methics-face
+// mengidentifikasi tiap frame seperti scan perangkat (matchFrames +
+// decideFrames), lalu Go mensyaratkan NIM hasilnya sama dengan NIM yang diisi.
+// Ini tetap BUKAN anti-spoof: QR yang diteruskan dalam masa berlakunya bisa
+// dipakai dari tempat lain oleh pemilik wajah itu sendiri.
 
 const (
 	QRWindow        = 30 * time.Second
@@ -180,17 +180,19 @@ func (l *qrLimiter) allow(nim string, now time.Time) bool {
 // qrDecision menentukan status absen QR dari verdict pencocokan dan NIM
 // yang diklaim. recorded=false berarti tidak ada event yang disimpan (mis.
 // wajah tidak terlihat; mahasiswa cukup mengulang).
-func qrDecision(verdict ScanVerdict, claimedID string, minMatch int) (status, result, reason string, recorded bool) {
+func qrDecision(verdict ScanVerdict, claimedNIM string, minMatch int) (status, result, reason string, recorded bool) {
 	switch {
 	case verdict.FramesWithFace == 0:
 		return "", "", "", false
-	case verdict.StudentID == claimedID && verdict.FramesMatched >= minMatch:
+	case verdict.NeedsReview:
+		return "Ditolak", QRResultMismatch, "Absen QR: wajah mirip dengan lebih dari satu mahasiswa atau memerlukan verifikasi tambahan.", true
+	case verdict.StudentNIM == claimedNIM && verdict.FramesMatched >= minMatch:
 		return "Hadir", QRResultPresent, "", true
-	case verdict.StudentID == claimedID:
+	case verdict.StudentNIM == claimedNIM:
 		return "Perlu ditinjau", QRResultReview, fmt.Sprintf(
 			"Absen QR: wajah cocok di %d dari %d foto; minimal %d foto agar langsung hadir.",
 			verdict.FramesMatched, verdict.FramesTotal, minMatch), true
-	case verdict.StudentID != "":
+	case verdict.StudentNIM != "":
 		return "Ditolak", QRResultMismatch, "Absen QR: wajah cocok dengan mahasiswa lain, bukan pemilik NIM.", true
 	default:
 		reason = "Absen QR: wajah tidak sesuai dengan NIM."
@@ -224,33 +226,26 @@ func (s *Server) QRCheckIn(ctx context.Context, session QRSession, nim string, f
 		}
 		return QRResult{}, err
 	}
-	templates, err := s.loadTemplates(ctx)
+	_, enrolled, err := s.faceSubject(ctx, student.NIM)
 	if err != nil {
 		return QRResult{}, err
-	}
-	enrolled := false
-	for _, template := range templates {
-		if template.StudentID == student.ID {
-			enrolled = true
-			break
-		}
 	}
 	if !enrolled {
 		return QRResult{}, ErrNotEnrolled
 	}
 
 	minMatch := min(s.config.ScanMinMatchFrames, len(frames))
-	results, err := s.matchFrames(ctx, frames, templates, minMatch)
+	results, err := s.matchFrames(ctx, frames, minMatch)
 	if err != nil {
 		return QRResult{}, err
 	}
-	verdict := decideFrames(results, len(frames), s.config.SimThreshold)
-	status, result, reason, recorded := qrDecision(verdict, student.ID, minMatch)
+	verdict := decideFrames(results, len(frames))
+	status, result, reason, recorded := qrDecision(verdict, student.NIM, minMatch)
 	if !recorded {
 		return QRResult{}, ErrNoFace
 	}
 	confidence := verdict.Confidence
-	if verdict.StudentID != student.ID {
+	if verdict.StudentNIM != student.NIM {
 		confidence = 0 // skor milik orang lain tidak relevan untuk NIM ini
 	}
 
@@ -285,7 +280,7 @@ func (s *Server) QRCheckIn(ctx context.Context, session QRSession, nim string, f
 		"source":           "qr",
 		"qr_window":        session.Window,
 		"scanned_at":       out.ScannedAt,
-		"face_verified":    verdict.StudentID == student.ID,
+		"face_verified":    verdict.StudentNIM == student.NIM,
 		"liveness_passed":  false,
 		"confidence":       confidence,
 		"status":           status,

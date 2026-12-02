@@ -3,12 +3,13 @@
   <div class="summary-line"><span class="metric-icon"><i data-lucide="graduation-cap"></i></span><span><strong
         id="rosterTotal">{{.Total}}</strong><small>Mahasiswa dalam cakupan</small></span></div>
   <div class="summary-line"><span class="metric-icon blue"><i data-lucide="scan-face"></i></span><span><strong
-        id="enrolledTotal">{{.Enrolled}}</strong><small>Template wajah aktif</small></span></div>
+        id="enrolledTotal">{{if .FaceEnrollmentAvailable}}{{.Enrolled}}{{else}}—{{end}}</strong><small>Template wajah aktif</small></span></div>
   <div class="summary-line"><span class="metric-icon orange"><i data-lucide="library-big"></i></span><span><strong
         id="classTotal">{{.ClassCount}}</strong><small>Kelas dalam cakupan</small></span></div>
 </section>
 {{if .Notice}}<div class="inline-alert success" role="status">{{.Notice}}</div>{{end}}
 {{if .Error}}<div class="inline-alert error" role="alert">{{.Error}}</div>{{end}}
+{{if not .FaceEnrollmentAvailable}}<div class="inline-alert error" role="alert">Roster dimuat, tetapi status enrollment wajah tidak tersedia. Periksa koneksi dan kecocokan FACE_SERVICE_TOKEN dengan API_TOKEN methics-face.</div>{{end}}
 <div class="table-scroll">
   <table>
     <thead>
@@ -29,26 +30,31 @@
                 {{.StudentNIM}}</span></span></div>
         </td>
         <td>{{.ClassName}} ({{.ClassID}})</td>
-        <td>{{if .FaceEnrolled}}Template aktif ({{.FaceTemplates}} pose){{else}}Belum dienrollment{{end}}</td>
+        <td>{{if not .FaceEnrollmentKnown}}Status tidak tersedia{{else if .FaceEnrolled}}Template aktif ({{.FaceTemplates}} embedding){{else}}Belum dienrollment{{end}}</td>
         <td>{{.Status}}</td>
         <td>
           <div class="row-actions">
           {{if eq $.Role "administrator"}}
           <div class="face-enroll-control">
+            {{if .FaceEnrollmentKnown}}
             <button class="button face-enroll-button face-enroll-launch" type="button"
               data-student-nim="{{.StudentNIM}}"
               data-enroll-url="/partials/mahasiswa/{{.StudentNIM}}/face-template"
-              title="Ambil 1–6 foto wajah dengan pose berbeda menggunakan kamera">
+              title="Rekam video wajah selama 10 detik menggunakan kamera">
               <i data-lucide="camera"></i>{{if .FaceEnrolled}}Enroll ulang{{else}}Enroll wajah{{end}}
             </button>
+            {{else}}
+            <button class="button face-enroll-button" type="button" disabled
+              title="Status enrollment tidak dapat dipastikan">Status tidak tersedia</button>
+            {{end}}
           </div>
-          {{else if .FaceEnrolled}}<span>Terdaftar</span>{{else}}<span>-</span>{{end}}
+          {{else if not .FaceEnrollmentKnown}}<span>Status tidak tersedia</span>{{else if .FaceEnrolled}}<span>Terdaftar</span>{{else}}<span>-</span>{{end}}
           {{if .FaceImageURL}}
           <a class="button" href="{{.FaceImageURL}}" target="_blank" rel="noopener"
             title="Foto enrollment {{.StudentName}}"><i data-lucide="image"></i>Lihat foto</a>
-          {{if gt (len .FaceImageURLs) 1}}<span class="photo-links" aria-label="Foto pose lainnya">
+          {{if gt (len .FaceImageURLs) 1}}<span class="photo-links" aria-label="Foto audit lainnya">
             {{range $i, $url := .FaceImageURLs}}{{if $i}}<a href="{{$url}}" target="_blank" rel="noopener"
-              title="Foto pose ke-{{inc $i}}">{{inc $i}}</a>{{end}}{{end}}</span>{{end}}
+              title="Foto audit ke-{{inc $i}}">{{inc $i}}</a>{{end}}{{end}}</span>{{end}}
           {{end}}
           {{if eq $.Role "administrator"}}
           <button class="button danger icon-only" type="button" title="Hapus mahasiswa" aria-label="Hapus {{.StudentName}}"

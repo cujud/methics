@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -20,8 +21,8 @@ import (
 //
 // Perangkat menyalakan kamera saat sensor ultrasonik mendeteksi orang, lalu
 // mengambil beberapa frame selama ±2 detik dan mengirim semuanya dalam satu
-// request (field "image" berulang). Go mencocokkan setiap frame lewat face
-// service (/embed) dan memutuskan satu hasil:
+// request (field "image" berulang). methics-face mengidentifikasi tiap frame
+// dan Go memutuskan satu hasil dari NIM yang dikembalikan:
 //
 //   - Wajah cocok dengan mahasiswa yang sama di ≥ ScanMinMatchFrames frame
 //     (default 2) → Hadir di kelas mahasiswa itu.
@@ -37,6 +38,8 @@ import (
 // MaxScanFrames adalah batas frame per request scan.
 const MaxScanFrames = 6
 
+func round4(value float64) float64 { return math.Round(value*10000) / 10000 }
+
 // Kode hasil scan untuk perangkat (field "result" pada respons).
 const (
 	ScanResultPresent    = "hadir"
@@ -49,21 +52,25 @@ const (
 	scanMessageReview    = "Perlu ditinjau"
 	maxScanRequestBytes  = 16 << 20
 	maxScanFrameBytes    = 8 << 20
+	scanRequestTimeout   = 70 * time.Second
 	scanSignatureMaxSkew = 2 * time.Minute
 	scanCaptureMaxSkew   = 5 * time.Minute
 )
 
-// frameMatch adalah hasil pencocokan satu frame.
+// frameMatch adalah hasil identifikasi satu frame dari methics-face.
 type frameMatch struct {
-	HasFace   bool
-	StudentID string  // kandidat terbaik (kosong bila tidak ada template)
-	Score     float64 // cosine similarity kandidat terbaik
-	Matched   bool    // Score ≥ ambang
+	HasFace     bool
+	Status      string
+	StudentNIM  string
+	Score       float64
+	Candidates  []faceCandidate
+	NeedsReview bool
 }
 
 // ScanVerdict adalah keputusan atas semua frame satu scan.
 type ScanVerdict struct {
-	StudentID      string  // mahasiswa yang cocok (kosong bila tidak ada)
+	StudentNIM     string // NIM yang cocok (kosong bila tidak ada)
+	NeedsReview    bool
 	Confidence     float64 // skor terbaik mahasiswa itu, atau skor terbaik keseluruhan
 	FramesTotal    int
 	FramesWithFace int
@@ -129,19 +136,20 @@ func (s *Server) validScanSignature(r *http.Request, deviceID, classID, captured
 	return len(provided) == len(expected) && hmac.Equal([]byte(provided), []byte(expected))
 }
 
-// matchFrames mengirim frame satu per satu ke /embed dan mencocokkannya
-// dengan templates. Berhenti lebih awal begitu satu mahasiswa cocok di
-// minMatch frame. Frame tanpa wajah atau rusak dilewati; error face service
-// (mati/timeout) menghentikan proses. Bila semua frame rusak → ErrInvalidImage.
-func (s *Server) matchFrames(ctx context.Context, frames [][]byte, templates []faceTemplate, minMatch int) ([]frameMatch, error) {
+// matchFrames meminta methics-face mengidentifikasi tiap frame. Hanya status
+// "match" yang menghasilkan suara; twin/ambiguous perlu verifikasi tambahan.
+func (s *Server) matchFrames(ctx context.Context, frames [][]byte, minMatch int) ([]frameMatch, error) {
 	results := make([]frameMatch, 0, len(frames))
 	votes := map[string]int{}
 	invalid := 0
 	for i, frame := range frames {
-		embedded, err := s.embedFace(ctx, frame, fmt.Sprintf("frame-%d.jpg", i+1))
+		identified, err := s.identifyFace(ctx, frame, fmt.Sprintf("frame-%d.jpg", i+1))
 		if err != nil {
-			switch err = classifyFaceError(err); {
+			switch {
 			case errors.Is(err, ErrNoFace):
+				results = append(results, frameMatch{})
+				continue
+			case errors.Is(err, ErrMultipleFaces):
 				results = append(results, frameMatch{})
 				continue
 			case errors.Is(err, ErrInvalidImage):
@@ -152,18 +160,23 @@ func (s *Server) matchFrames(ctx context.Context, frames [][]byte, templates []f
 				return nil, err
 			}
 		}
-		if len(embedded.Embedding) == 0 {
-			results = append(results, frameMatch{})
-			continue
+		result := frameMatch{
+			HasFace:     true,
+			Status:      identified.Status,
+			Candidates:  identified.Candidates,
+			NeedsReview: identified.Status == "twin" || identified.Status == "ambiguous" || identified.NeedsSecondaryVerification,
 		}
-		studentID, score, found := bestTemplateMatch(embedded.Embedding, templates, "")
-		match := frameMatch{HasFace: true, StudentID: studentID, Score: score}
-		if found && score >= s.config.SimThreshold {
-			match.Matched = true
-			votes[studentID]++
+		if identified.NIM != nil {
+			result.StudentNIM = *identified.NIM
 		}
-		results = append(results, match)
-		if match.Matched && votes[studentID] >= minMatch {
+		if identified.Similarity != nil {
+			result.Score = *identified.Similarity
+		}
+		results = append(results, result)
+		if result.Status == "match" && result.StudentNIM != "" {
+			votes[result.StudentNIM]++
+		}
+		if result.Status == "match" && result.StudentNIM != "" && votes[result.StudentNIM] >= minMatch {
 			break // cukup bukti; sisa frame tidak perlu diproses
 		}
 	}
@@ -173,9 +186,9 @@ func (s *Server) matchFrames(ctx context.Context, frames [][]byte, templates []f
 	return results, nil
 }
 
-// decideFrames merangkum hasil per frame menjadi satu keputusan. Mahasiswa
-// dengan frame cocok terbanyak menang (seri → skor tertinggi).
-func decideFrames(results []frameMatch, total int, threshold float64) ScanVerdict {
+// decideFrames merangkum hasil per frame. methics-face menentukan ambang dan
+// klasifikasi match; frame twin/ambiguous tidak pernah dihitung sebagai match.
+func decideFrames(results []frameMatch, total int) ScanVerdict {
 	verdict := ScanVerdict{FramesTotal: total}
 	votes := map[string]int{}
 	bestScore := map[string]float64{}
@@ -189,35 +202,42 @@ func decideFrames(results []frameMatch, total int, threshold float64) ScanVerdic
 		if firstFace < 0 {
 			firstFace = i
 		}
-		if result.StudentID != "" && result.Score > overall {
+		if result.Score > overall {
 			overall, overallFrame = result.Score, i
 		}
-		if !result.Matched {
+		if result.NeedsReview || result.Status == "twin" || result.Status == "ambiguous" {
+			verdict.NeedsReview = true
+		}
+		if result.Status != "match" || result.StudentNIM == "" {
 			continue
 		}
-		votes[result.StudentID]++
-		if score, ok := bestScore[result.StudentID]; !ok || result.Score > score {
-			bestScore[result.StudentID], bestFrame[result.StudentID] = result.Score, i
+		votes[result.StudentNIM]++
+		if score, ok := bestScore[result.StudentNIM]; !ok || result.Score > score {
+			bestScore[result.StudentNIM], bestFrame[result.StudentNIM] = result.Score, i
 		}
 	}
 	for id, count := range votes {
-		if count > verdict.FramesMatched || (count == verdict.FramesMatched && bestScore[id] > bestScore[verdict.StudentID]) {
-			verdict.StudentID, verdict.FramesMatched = id, count
+		if count > verdict.FramesMatched || (count == verdict.FramesMatched && bestScore[id] > bestScore[verdict.StudentNIM]) {
+			verdict.StudentNIM, verdict.FramesMatched = id, count
 		}
 	}
 	switch {
-	case verdict.StudentID != "":
-		verdict.Confidence = round4(bestScore[verdict.StudentID])
-		verdict.BestFrame = bestFrame[verdict.StudentID]
+	case verdict.StudentNIM != "":
+		verdict.Confidence = round4(bestScore[verdict.StudentNIM])
+		verdict.BestFrame = bestFrame[verdict.StudentNIM]
 	case verdict.FramesWithFace == 0:
 		verdict.Reason = "Wajah tidak terdeteksi pada " + framesLabel(total) + "."
+	case verdict.NeedsReview:
+		verdict.Reason = "Wajah mirip dengan lebih dari satu mahasiswa atau terdeteksi sebagai kembar; verifikasi tambahan diperlukan."
+		verdict.BestFrame = firstFace
+		verdict.Confidence = round4(max(overall, 0))
 	case overall < 0:
-		verdict.Reason = "Wajah tidak terdaftar: belum ada template wajah untuk dibandingkan."
+		verdict.Reason = "Wajah tidak terdaftar atau belum mendaftar wajah."
 		verdict.BestFrame = firstFace
 	default:
 		verdict.Confidence = round4(overall)
 		verdict.BestFrame = overallFrame
-		verdict.Reason = fmt.Sprintf("Wajah tidak terdaftar (kemiripan tertinggi %.2f < %.2f).", overall, threshold)
+		verdict.Reason = fmt.Sprintf("Wajah tidak dikenali (kemiripan terbaik %.2f).", overall)
 	}
 	return verdict
 }
@@ -234,9 +254,11 @@ func framesLabel(total int) string {
 // mahasiswa bukan anggota kelas itu.
 func scanStatus(verdict ScanVerdict, memberOfDeviceClass, livenessPassed bool, minMatch int) (status, result, reason string) {
 	switch {
-	case verdict.StudentID == "" && verdict.FramesWithFace == 0:
+	case verdict.StudentNIM == "" && verdict.FramesWithFace == 0:
 		return "Ditolak", ScanResultNoFace, verdict.Reason
-	case verdict.StudentID == "":
+	case verdict.NeedsReview:
+		return "Perlu ditinjau", ScanResultReview, verdict.Reason
+	case verdict.StudentNIM == "":
 		return "Ditolak", ScanResultUnknown, verdict.Reason
 	case !memberOfDeviceClass:
 		return "Perlu ditinjau", ScanResultReview, "Mahasiswa terverifikasi tetapi bukan anggota kelas pada perangkat."
@@ -266,11 +288,21 @@ func scanDisplayMessage(result, reason string) string {
 // receiveScan: POST /api/v1/scans (perangkat). Urutan: token → frame →
 // field → captured_at ±5 menit → liveness → HMAC + X-Device-Timestamp ±2
 // menit → perangkat (& kelas bila class_id diisi) terdaftar → matchFrames
-// (Python /embed per frame + cosine 1:N) → decideFrames → status → foto bukti
+// (/identify per frame) → decideFrames → status → foto bukti
 // ke Garage (opsional) → simpan scan_events. class_id kosong = kelas otomatis
 // (kelas mahasiswa yang cocok). Face service gagal → 502 dan event tidak
 // dicatat. Kontrak: README bagian Kontrak API dan Perangkat §6.
 func (s *Server) receiveScan(w http.ResponseWriter, r *http.Request) {
+	controller := http.NewResponseController(w)
+	deadline := time.Now().Add(scanRequestTimeout)
+	if err := controller.SetReadDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		log.Printf("set scan request read deadline: %v", err)
+	}
+	if err := controller.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		log.Printf("set scan request write deadline: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), scanRequestTimeout)
+	defer cancel()
 	if !s.validDeviceToken(r) {
 		writeError(w, http.StatusUnauthorized, "invalid_device", "Token perangkat tidak valid.")
 		return
@@ -302,7 +334,6 @@ func (s *Server) receiveScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid_signature", "Signature scan tidak valid atau timestamp kedaluwarsa.")
 		return
 	}
-	ctx := r.Context()
 	deviceCount, err := s.db.Collection("devices").CountDocuments(ctx, bson.M{"_id": deviceID})
 	if err != nil || deviceCount == 0 {
 		writeError(w, http.StatusForbidden, "unknown_device", "Perangkat belum terdaftar.")
@@ -316,13 +347,8 @@ func (s *Server) receiveScan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	templates, err := s.loadTemplates(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Gagal memuat template wajah.")
-		return
-	}
 	started := time.Now()
-	results, err := s.matchFrames(ctx, frames, templates, s.config.ScanMinMatchFrames)
+	results, err := s.matchFrames(ctx, frames, s.config.ScanMinMatchFrames)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidImage):
@@ -332,19 +358,21 @@ func (s *Server) receiveScan(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	verdict := decideFrames(results, len(frames), s.config.SimThreshold)
+	verdict := decideFrames(results, len(frames))
 
 	// Kelas event: kelas tetap perangkat, atau kelas mahasiswa yang cocok.
 	eventClass := classID
 	member := true
 	var student struct {
+		ID      string `bson:"_id"`
 		NIM     string `bson:"nim"`
 		Name    string `bson:"name"`
 		ClassID string `bson:"class_id"`
 	}
-	if verdict.StudentID != "" {
-		if err := s.db.Collection("students").FindOne(ctx, bson.M{"_id": verdict.StudentID}).Decode(&student); err != nil {
-			writeError(w, http.StatusInternalServerError, "database_error", "Gagal memuat data mahasiswa.")
+	if verdict.StudentNIM != "" {
+		if err := s.db.Collection("students").FindOne(ctx, bson.M{"nim": verdict.StudentNIM}).Decode(&student); err != nil {
+			log.Printf("face service returned unknown student NIM %s: %v", verdict.StudentNIM, err)
+			writeError(w, http.StatusBadGateway, "unknown_face_subject", "NIM yang dikenali layanan wajah tidak ditemukan pada data mahasiswa.")
 			return
 		}
 		if classID == "" {
@@ -354,11 +382,15 @@ func (s *Server) receiveScan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status, result, reason := scanStatus(verdict, member, livenessPassed, s.config.ScanMinMatchFrames)
-	faceVerified := verdict.StudentID != ""
+	faceVerified := verdict.StudentNIM != ""
+	studentID := ""
+	if faceVerified {
+		studentID = student.ID
+	}
 
 	scannedAt := capturedAt.UTC()
 	event := bson.M{
-		"student_id":       verdict.StudentID,
+		"student_id":       studentID,
 		"class_id":         eventClass,
 		"device_id":        deviceID,
 		"scanned_at":       scannedAt.Format(time.RFC3339),
@@ -392,7 +424,7 @@ func (s *Server) receiveScan(w http.ResponseWriter, r *http.Request) {
 
 	var studentJSON map[string]any
 	if faceVerified {
-		studentJSON = map[string]any{"id": verdict.StudentID, "nim": student.NIM, "name": student.Name}
+		studentJSON = map[string]any{"id": student.ID, "nim": student.NIM, "name": student.Name}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status": status, "result": result, "message": scanDisplayMessage(result, reason),

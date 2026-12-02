@@ -4,7 +4,7 @@
     <div class="metric-top"><span>Mahasiswa terdaftar</span><span class="metric-icon"><i
           data-lucide="graduation-cap"></i></span></div>
     <div class="metric-value" id="totalStudents">{{.Students}}</div>
-    <div class="metric-foot"><span id="faceTemplateNote">{{.FaceTemplates}} template wajah aktif</span></div>
+    <div class="metric-foot"><span id="faceTemplateNote">{{if .FaceTemplatesAvailable}}{{.FaceTemplates}} template wajah aktif{{else}}Status template tidak tersedia{{end}}</span></div>
   </article>
   <article class="metric">
     <div class="metric-top"><span>Kelas aktif</span><span class="metric-icon blue"><i

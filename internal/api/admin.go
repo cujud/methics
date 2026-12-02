@@ -29,9 +29,8 @@ var (
 
 var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
 
-// DeleteStudent menghapus mahasiswa beserta seluruh data biometrik dan
-// riwayatnya: template wajah, foto enrollment & foto scan di Garage, event
-// scan, dan relasi kelas. Mengembalikan nama mahasiswa yang dihapus.
+// DeleteStudent menghapus wajah dari methics-face, lalu data mahasiswa,
+// foto audit, riwayat scan, dan relasi kelas dari web service.
 func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) {
 	nim = strings.ToUpper(strings.TrimSpace(nim))
 	var student struct {
@@ -41,6 +40,13 @@ func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) 
 	if err := s.db.Collection("students").FindOne(ctx, bson.M{"nim": nim}).Decode(&student); err != nil {
 		return "", ErrStudentNotFound
 	}
+	if ValidNIM(nim) {
+		if err := s.deleteFaceSubject(ctx, nim); err != nil {
+			return "", err
+		}
+	} else {
+		log.Printf("skipping methics-face delete for legacy invalid NIM %q", nim)
+	}
 
 	// Kumpulkan kunci foto lebih dulu, lalu hapus fotonya dari Garage.
 	var keys []string
@@ -48,7 +54,7 @@ func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) 
 		ImageKey  string   `bson:"image_key"`
 		ImageKeys []string `bson:"image_keys"`
 	}
-	if s.db.Collection("face_templates").FindOne(ctx, bson.M{"student_id": student.ID},
+	if s.db.Collection("face_images").FindOne(ctx, bson.M{"student_id": student.ID},
 		options.FindOne().SetProjection(bson.M{"image_key": 1, "image_keys": 1})).Decode(&template) == nil {
 		keys = append(keys, enrollmentKeys(template.ImageKey, template.ImageKeys)...)
 	}
@@ -76,7 +82,7 @@ func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) 
 		filter     bson.M
 	}{
 		{"scan_events", bson.M{"student_id": student.ID}},
-		{"face_templates", bson.M{"student_id": student.ID}},
+		{"face_images", bson.M{"student_id": student.ID}},
 		{"class_students", bson.M{"student_id": student.ID}},
 		{"students", bson.M{"_id": student.ID}},
 	} {
@@ -219,6 +225,10 @@ func (s *Server) deleteStudent(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrStudentNotFound):
 		writeError(w, http.StatusNotFound, "student_not_found", "Mahasiswa tidak ditemukan.")
 	case err != nil:
+		if errors.Is(err, ErrFaceService) {
+			writeError(w, http.StatusBadGateway, "face_service_error", "Data wajah di layanan methics-face tidak dapat dihapus. Mahasiswa belum dihapus.")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "database_error", "Gagal menghapus mahasiswa.")
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"nim": nim, "name": name, "deleted": true})

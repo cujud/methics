@@ -299,39 +299,44 @@ func (p *Partials) laporan(w http.ResponseWriter, r *http.Request) {
 }
 
 type mahasiswaRow struct {
-	StudentNIM    string
-	StudentName   string
-	ClassID       string
-	ClassName     string
-	FaceEnrolled  bool
-	FaceImageURL  string
-	FaceImageURLs []string
-	FaceTemplates int
-	Status        string
+	StudentNIM          string
+	StudentName         string
+	ClassID             string
+	ClassName           string
+	FaceEnrollmentKnown bool
+	FaceEnrolled        bool
+	FaceImageURL        string
+	FaceImageURLs       []string
+	FaceTemplates       int
+	Status              string
 }
 
 type mahasiswaFragmentData struct {
-	Role       string
-	Total      int
-	Enrolled   int
-	ClassCount int
-	Rows       []mahasiswaRow
-	EmptyText  string
-	Notice     string
-	Error      string
+	Role                    string
+	Total                   int
+	Enrolled                int
+	ClassCount              int
+	FaceEnrollmentAvailable bool
+	Rows                    []mahasiswaRow
+	EmptyText               string
+	Notice                  string
+	Error                   string
 }
 
 func (p *Partials) mahasiswaRoster(ctx context.Context, principal security.Principal, query, classFilter, notice, errMessage string) (mahasiswaFragmentData, error) {
-	entries, err := p.server.Roster(ctx, principal.Role, principal.ClassIDs)
+	entries, faceEnrollmentAvailable, err := p.server.RosterForDisplay(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
 		return mahasiswaFragmentData{}, err
 	}
-	classes, err := p.server.ClassRows(ctx, principal.Role, principal.ClassIDs)
+	classes, err := p.server.DashboardClassRows(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
 		return mahasiswaFragmentData{}, err
 	}
 
-	data := mahasiswaFragmentData{Role: principal.Role, ClassCount: len(classes), Notice: notice, Error: errMessage}
+	data := mahasiswaFragmentData{
+		Role: principal.Role, ClassCount: len(classes), Notice: notice, Error: errMessage,
+		FaceEnrollmentAvailable: faceEnrollmentAvailable,
+	}
 	data.Total = len(entries)
 	for _, entry := range entries {
 		if entry.FaceEnrolled {
@@ -351,7 +356,7 @@ func (p *Partials) mahasiswaRoster(ctx context.Context, principal security.Princ
 		data.Rows = append(data.Rows, mahasiswaRow{
 			StudentNIM: entry.StudentNIM, StudentName: entry.StudentName,
 			ClassID: entry.ClassID, ClassName: entry.ClassName,
-			FaceEnrolled: entry.FaceEnrolled, FaceImageURL: entry.FaceImageURL,
+			FaceEnrollmentKnown: entry.FaceEnrollmentKnown, FaceEnrolled: entry.FaceEnrolled, FaceImageURL: entry.FaceImageURL,
 			FaceImageURLs: entry.FaceImageURLs, FaceTemplates: entry.FaceTemplates, Status: entry.Status,
 		})
 	}
@@ -470,14 +475,18 @@ func (p *Partials) enrollFace(w http.ResponseWriter, r *http.Request) {
 	nim := strings.ToUpper(strings.TrimSpace(r.PathValue("nim")))
 	log.Printf("enrollment request received for %s", nim)
 
-	var notice, errMessage string
-	if images, err := api.ReadEnrollImages(w, r); err != nil {
+	var notice, errMessage, conflictNIM string
+	possibleDuplicate := false
+	if video, err := api.ReadEnrollVideo(w, r); err != nil {
 		errMessage = err.Error()
 		log.Printf("enrollment %s request rejected before face service: %v", nim, err)
-	} else if result, err := p.server.EnrollFace(ctx, nim, images); err != nil {
+	} else if result, err := p.server.EnrollFaceVideo(ctx, nim, video, r.FormValue("confirm_twin_of")); err != nil {
 		errMessage = api.EnrollErrorMessage(err, result)
+		status, _ := result["status"].(string)
+		possibleDuplicate = status == "possible_duplicate"
+		conflictNIM, _ = result["conflictNim"].(string)
 	} else {
-		notice = fmt.Sprintf("Template wajah untuk %s berhasil diproses dari %d foto.", nim, len(images))
+		notice = fmt.Sprintf("Template wajah untuk %s berhasil diproses dari video.", nim)
 	}
 
 	toastMessage := notice
@@ -485,12 +494,12 @@ func (p *Partials) enrollFace(w http.ResponseWriter, r *http.Request) {
 		toastMessage = errMessage
 	}
 	if toastMessage != "" {
-		trigger, err := json.Marshal(map[string]any{
-			"toast": map[string]any{
-				"message": toastMessage,
-				"error":   errMessage != "",
-			},
-		})
+		toastData := map[string]any{"message": toastMessage, "error": errMessage != ""}
+		if possibleDuplicate {
+			toastData["possibleDuplicate"] = true
+			toastData["conflictNim"] = conflictNIM
+		}
+		trigger, err := json.Marshal(map[string]any{"toast": toastData})
 		if err != nil {
 			http.Error(w, "Gagal menyiapkan notifikasi enrollment.", http.StatusInternalServerError)
 			return
@@ -516,20 +525,21 @@ type dashboardScanRow struct {
 }
 
 type dashboardFragmentData struct {
-	Students       int
-	Classes        int
-	ClassCodes     string
-	Verified       int
-	Review         int
-	FaceTemplates  int
-	ClassRows      []api.ClassRow
-	PresentTotal   int
-	StudentTotal   int
-	DeviceOnline   bool
-	DeviceLastSeen string
-	FaceOnline     bool
-	FaceProvider   string
-	Rows           []dashboardScanRow
+	Students               int
+	Classes                int
+	ClassCodes             string
+	Verified               int
+	Review                 int
+	FaceTemplates          int
+	FaceTemplatesAvailable bool
+	ClassRows              []api.ClassRow
+	PresentTotal           int
+	StudentTotal           int
+	DeviceOnline           bool
+	DeviceLastSeen         string
+	FaceOnline             bool
+	FaceProvider           string
+	Rows                   []dashboardScanRow
 }
 
 func (p *Partials) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -538,7 +548,7 @@ func (p *Partials) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	classes, err := p.server.ClassRows(ctx, principal.Role, principal.ClassIDs)
+	classes, err := p.server.DashboardClassRows(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
 		http.Error(w, "Gagal memuat data kelas.", http.StatusInternalServerError)
 		return
@@ -548,19 +558,14 @@ func (p *Partials) dashboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Gagal menghitung mahasiswa.", http.StatusInternalServerError)
 		return
 	}
-	templates, err := p.server.TemplateCount(ctx, principal.Role, principal.ClassIDs)
-	if err != nil {
-		http.Error(w, "Gagal menghitung profil wajah.", http.StatusInternalServerError)
-		return
-	}
 	statuses, err := p.server.ScanStatusCounts(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
 		http.Error(w, "Gagal menghitung hasil scan.", http.StatusInternalServerError)
 		return
 	}
-	roster, err := p.server.Roster(ctx, principal.Role, principal.ClassIDs)
+	events, err := p.server.RecentEvents(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
-		http.Error(w, "Gagal memuat roster mahasiswa.", http.StatusInternalServerError)
+		http.Error(w, "Gagal memuat riwayat scan.", http.StatusInternalServerError)
 		return
 	}
 	deviceOnline, deviceLastSeen, err := p.server.DeviceStatus(ctx)
@@ -569,25 +574,44 @@ func (p *Partials) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	faceOnline, faceProvider := p.server.FaceStatus(ctx)
+	var templates int
+	var templatesErr error
+	if faceOnline {
+		templates, templatesErr = p.server.TemplateCount(ctx, principal.Role, principal.ClassIDs)
+	}
+	faceTemplatesAvailable := faceOnline && templatesErr == nil
+	if templatesErr != nil {
+		log.Printf("dashboard face enrollment count unavailable: %v", templatesErr)
+		faceProvider = "Status enrollment tidak tersedia; periksa token methics-face"
+	} else if !faceOnline {
+		faceProvider = "Status enrollment tidak tersedia; methics-face offline"
+	}
 
 	data := dashboardFragmentData{
 		Students: students, Classes: len(classes), ClassCodes: classCodes(classes),
 		Verified: statuses["Hadir"], Review: statuses["Perlu ditinjau"], FaceTemplates: templates,
-		ClassRows: classes, DeviceOnline: deviceOnline, DeviceLastSeen: deviceLastSeen,
-		FaceOnline: faceOnline, FaceProvider: faceProvider,
+		FaceTemplatesAvailable: faceTemplatesAvailable, ClassRows: classes, DeviceOnline: deviceOnline,
+		DeviceLastSeen: deviceLastSeen, FaceOnline: faceOnline, FaceProvider: faceProvider,
 	}
 	for _, row := range classes {
 		data.PresentTotal += row.Present
 		data.StudentTotal += row.StudentCount
 	}
-	for index, entry := range roster {
+	for index, event := range events {
 		if index >= 8 {
 			break
 		}
+		scannedAt := event.ScannedAt
+		verification := "Tidak terverifikasi"
+		if event.FaceVerified {
+			verification = "Terverifikasi"
+		} else if event.Status == "Perlu ditinjau" {
+			verification = "Perlu ditinjau"
+		}
 		data.Rows = append(data.Rows, dashboardScanRow{
-			StudentName: entry.StudentName, StudentNIM: entry.StudentNIM, ClassID: entry.ClassID,
-			ScannedAt: clock(entry.ScannedAt), Verification: verificationLabel(entry),
-			Status: entry.Status, DeviceID: entry.DeviceID,
+			StudentName: event.StudentName, StudentNIM: event.StudentNIM, ClassID: event.ClassID,
+			ScannedAt: clock(&scannedAt), Verification: verification,
+			Status: event.Status, DeviceID: event.DeviceID,
 		})
 	}
 	p.render(w, "dashboard_fragment", data)

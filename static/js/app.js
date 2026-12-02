@@ -11,9 +11,13 @@ let studentDialogGeneration = 0;
 let faceCameraStream = null;
 let faceCameraNim = '';
 let faceCameraEnrollURL = '';
-let faceCapturedFiles = [];
+let faceRecordedVideo = null;
+let facePreviewFile = null;
+let faceMediaRecorder = null;
+let faceRecordingChunks = [];
+let faceRecordingTimer = null;
 let faceCameraGeneration = 0;
-let facePhotoCapturePending = false;
+let faceRecordingPending = false;
 let faceEnrollmentPending = false;
 
 const faceCameraDialog = document.querySelector('#faceEnrollmentDialog');
@@ -22,39 +26,57 @@ const faceCameraStatus = document.querySelector('#faceCameraStatus');
 const faceCameraSelect = document.querySelector('#faceCameraSelect');
 const faceCapturePreview = document.querySelector('#faceCapturePreview');
 const faceCaptureButton = document.querySelector('#faceCaptureButton');
+const faceCaptureButtonLabel = document.querySelector('#faceCaptureButtonLabel');
 const faceUndoCapture = document.querySelector('#faceUndoCapture');
 const faceSubmitEnrollment = document.querySelector('#faceSubmitEnrollment');
 
 function updateFaceCameraControls() {
   if (!faceCaptureButton || !faceUndoCapture || !faceSubmitEnrollment) return;
   const cameraReady = Boolean(faceCameraStream);
-  faceCaptureButton.disabled = !cameraReady || faceEnrollmentPending || facePhotoCapturePending || faceCapturedFiles.length >= 6;
-  faceUndoCapture.disabled = faceEnrollmentPending || faceCapturedFiles.length === 0;
-  faceSubmitEnrollment.disabled = faceEnrollmentPending || faceCapturedFiles.length === 0;
-  faceCameraSelect.disabled = faceEnrollmentPending || faceCameraSelect.options.length < 2;
+  faceCaptureButton.disabled = !cameraReady || faceEnrollmentPending || faceRecordingPending;
+  faceUndoCapture.disabled = faceEnrollmentPending || faceRecordingPending || !faceRecordedVideo;
+  faceSubmitEnrollment.disabled = faceEnrollmentPending || faceRecordingPending || !faceRecordedVideo;
+  faceCameraSelect.disabled = faceEnrollmentPending || faceRecordingPending || faceCameraSelect.options.length < 2;
+  if (faceCaptureButtonLabel) {
+    faceCaptureButtonLabel.textContent = faceRecordingPending
+      ? 'Merekam...'
+      : faceRecordedVideo
+        ? 'Rekam ulang video'
+        : 'Rekam video 10 detik';
+  }
   faceCameraDialog?.querySelectorAll('[data-face-camera-close]').forEach((button) => {
     button.disabled = faceEnrollmentPending;
   });
 }
 
 function clearFaceCaptures() {
+  if (faceRecordingTimer) window.clearTimeout(faceRecordingTimer);
+  faceRecordingTimer = null;
+  if (faceMediaRecorder?.state === 'recording') {
+    faceMediaRecorder.onstop = null;
+    faceMediaRecorder.stop();
+  }
+  faceMediaRecorder = null;
+  faceRecordingChunks = [];
+  faceRecordingPending = false;
+  faceRecordedVideo = null;
+  facePreviewFile = null;
   faceCapturePreview?.querySelectorAll('[data-preview-url]').forEach((preview) => {
     URL.revokeObjectURL(preview.dataset.previewUrl);
   });
   if (faceCapturePreview) faceCapturePreview.replaceChildren();
-  faceCapturedFiles = [];
   updateFaceCameraControls();
 }
 
 function stopFaceCamera() {
   faceCameraGeneration += 1;
+  clearFaceCaptures();
   faceCameraStream?.getTracks().forEach((track) => track.stop());
   faceCameraStream = null;
   if (faceCameraVideo) faceCameraVideo.srcObject = null;
   faceCameraNim = '';
   faceCameraEnrollURL = '';
   faceEnrollmentPending = false;
-  clearFaceCaptures();
   if (faceCameraStatus) faceCameraStatus.textContent = 'Izinkan akses kamera untuk memulai.';
 }
 
@@ -166,7 +188,7 @@ async function openFaceEnrollment(button) {
     if (!started || generation !== faceCameraGeneration) return;
     await loadFaceCameraOptions();
     if (generation !== faceCameraGeneration) return;
-    faceCameraStatus.textContent = 'Kamera siap. Ambil 1–6 foto dengan pose berbeda.';
+    faceCameraStatus.textContent = 'Kamera siap. Rekam video 10 detik dengan gerakan pose perlahan.';
   } catch (error) {
     if (generation !== faceCameraGeneration) return;
     const message = faceCameraErrorMessage(error);
@@ -175,53 +197,110 @@ async function openFaceEnrollment(button) {
   }
 }
 
-async function captureFacePhoto() {
-  if (facePhotoCapturePending) return;
-  if (!faceCameraStream || !faceCameraEnrollURL || !faceCameraVideo.videoWidth) {
+async function captureFacePreview(generation) {
+  if (!faceCameraStream || !faceCameraVideo.videoWidth) {
+    throw new Error('Kamera belum siap. Tunggu pratinjau video, lalu coba lagi.');
+  }
+  const scale = Math.min(1, 1280 / faceCameraVideo.videoWidth, 720 / faceCameraVideo.videoHeight);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(faceCameraVideo.videoWidth * scale);
+  canvas.height = Math.round(faceCameraVideo.videoHeight * scale);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Browser gagal menyiapkan pratinjau kamera.');
+  context.drawImage(faceCameraVideo, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
+  if (!blob || blob.size > 512 * 1024) throw new Error('Foto preview kamera gagal diproses.');
+  if (generation !== faceCameraGeneration || !faceCameraDialog?.open) {
+    throw new Error('Perekaman dibatalkan.');
+  }
+  return new File([blob], `${faceCameraNim}-preview.jpg`, { type: 'image/jpeg', lastModified: Date.now() });
+}
+
+function showFacePreview(file) {
+  const url = URL.createObjectURL(file);
+  const preview = document.createElement('div');
+  preview.className = 'face-capture-item';
+  preview.dataset.previewUrl = url;
+  const image = document.createElement('img');
+  image.src = url;
+  image.alt = 'Cuplikan video enrollment';
+  const label = document.createElement('span');
+  label.textContent = 'Cuplikan video';
+  preview.append(image, label);
+  faceCapturePreview.replaceChildren(preview);
+}
+
+async function recordFaceVideo() {
+  if (faceRecordingPending || faceEnrollmentPending) return;
+  if (!faceCameraStream || !faceCameraVideo.videoWidth) {
     faceCameraStatus.textContent = 'Kamera belum siap. Tunggu pratinjau video, lalu coba lagi.';
     return;
   }
+  if (!window.MediaRecorder) {
+    faceCameraStatus.textContent = 'Browser ini tidak mendukung perekaman video. Gunakan browser terbaru.';
+    return;
+  }
+
   const generation = faceCameraGeneration;
-  const nim = faceCameraNim;
-  facePhotoCapturePending = true;
+  clearFaceCaptures();
+  faceRecordingPending = true;
   updateFaceCameraControls();
+  faceCameraStatus.textContent = 'Menyiapkan rekaman video...';
   try {
-    const scale = Math.min(1, 1280 / faceCameraVideo.videoWidth, 720 / faceCameraVideo.videoHeight);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(faceCameraVideo.videoWidth * scale);
-    canvas.height = Math.round(faceCameraVideo.videoHeight * scale);
-    const context = canvas.getContext('2d');
-    if (!context) {
-      toast('Browser gagal menyiapkan pemrosesan foto. Coba browser lain atau ambil ulang.', true);
-      return;
-    }
-    context.drawImage(faceCameraVideo, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-    if (!blob) {
-      toast('Foto dari kamera gagal diproses. Coba ambil ulang.', true);
-      return;
-    }
-    if (generation !== faceCameraGeneration || !faceCameraDialog?.open) return;
-    const number = faceCapturedFiles.length + 1;
-    const file = new File([blob], `${nim}-${String(number).padStart(2, '0')}.jpg`, {
-      type: 'image/jpeg',
-      lastModified: Date.now(),
+    const preview = await captureFacePreview(generation);
+    const supportedTypes = ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+    const mimeType = supportedTypes.find((type) => MediaRecorder.isTypeSupported(type));
+    if (!mimeType) throw new Error('Browser tidak mendukung format video WebM atau MP4.');
+
+    const recorder = new MediaRecorder(faceCameraStream, { mimeType, videoBitsPerSecond: 1000000 });
+    faceMediaRecorder = recorder;
+    facePreviewFile = preview;
+    showFacePreview(preview);
+    faceRecordingChunks = [];
+    let recordingFailed = false;
+    recorder.addEventListener('dataavailable', (event) => {
+      if (faceMediaRecorder === recorder && event.data.size > 0) faceRecordingChunks.push(event.data);
     });
-    const url = URL.createObjectURL(file);
-    const preview = document.createElement('div');
-    preview.className = 'face-capture-item';
-    preview.dataset.previewUrl = url;
-    const image = document.createElement('img');
-    image.src = url;
-    image.alt = `Foto enrollment ke-${number}`;
-    const label = document.createElement('span');
-    label.textContent = `Foto ${number}`;
-    preview.append(image, label);
-    faceCapturePreview.append(preview);
-    faceCapturedFiles.push(file);
-    faceCameraStatus.textContent = `Foto ${number} dari 6 tersimpan. Ubah pose sebelum mengambil foto berikutnya.`;
-  } finally {
-    facePhotoCapturePending = false;
+    recorder.addEventListener('error', () => {
+      recordingFailed = true;
+    });
+    recorder.addEventListener('stop', () => {
+      if (faceMediaRecorder !== recorder) return;
+      if (faceRecordingTimer) window.clearTimeout(faceRecordingTimer);
+      faceRecordingTimer = null;
+      if (generation !== faceCameraGeneration || !faceCameraDialog?.open) return;
+      faceMediaRecorder = null;
+      faceRecordingPending = false;
+      const blob = new Blob(faceRecordingChunks, { type: recorder.mimeType || mimeType });
+      faceRecordingChunks = [];
+      if (recordingFailed || blob.size === 0) {
+        faceRecordedVideo = null;
+        faceCameraStatus.textContent = 'Perekaman gagal. Periksa kamera lalu ulangi.';
+      } else if (blob.size > 8 * 1024 * 1024) {
+        faceRecordedVideo = null;
+        faceCameraStatus.textContent = 'Ukuran video melebihi 8 MB. Ulangi dengan kamera atau resolusi lebih rendah.';
+      } else {
+        const extension = blob.type.includes('mp4') ? 'mp4' : 'webm';
+        faceRecordedVideo = new File([blob], `${faceCameraNim}-enrollment.${extension}`, {
+          type: blob.type || mimeType,
+          lastModified: Date.now(),
+        });
+        faceCameraStatus.textContent = 'Video 10 detik siap dikirim. Pastikan wajah terlihat sejak awal rekaman.';
+      }
+      updateFaceCameraControls();
+    });
+    recorder.start(250);
+    faceCameraStatus.textContent = 'Merekam 10 detik. Hadapkan wajah ke kamera, lalu perlahan ubah pose.';
+    faceRecordingTimer = window.setTimeout(() => {
+      if (recorder.state === 'recording') recorder.stop();
+    }, 10000);
+  } catch (error) {
+    faceRecordingPending = false;
+    faceMediaRecorder = null;
+    if (generation === faceCameraGeneration) {
+      faceCameraStatus.textContent = error.message || 'Video gagal direkam.';
+      toast(faceCameraStatus.textContent, true);
+    }
     updateFaceCameraControls();
   }
 }
@@ -277,7 +356,7 @@ function refreshStudentRoster(filters, rosterRegion, markerHeader) {
 }
 
 async function submitFaceEnrollment() {
-  if (faceEnrollmentPending || !faceCameraEnrollURL || faceCapturedFiles.length < 1 || faceCapturedFiles.length > 6) return;
+  if (faceEnrollmentPending || faceRecordingPending || !faceCameraEnrollURL || !faceRecordedVideo) return;
   const filters = document.querySelector('#studentFilters');
   const rosterRegion = document.querySelector('#rosterRegion');
   if (!filters || !rosterRegion || !window.htmx) {
@@ -285,17 +364,16 @@ async function submitFaceEnrollment() {
     return;
   }
 
-  const formData = new FormData();
-  faceCapturedFiles.forEach((file) => formData.append('images', file, file.name));
   const query = new URLSearchParams(new FormData(filters));
   const url = new URL(faceCameraEnrollURL, window.location.origin);
   url.search = query.toString();
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
-  faceEnrollmentPending = true;
-  updateFaceCameraControls();
-  faceCameraStatus.textContent = `Mengirim ${faceCapturedFiles.length} foto untuk NIM ${faceCameraNim}...`;
-  try {
-    const response = await fetch(url, {
+  const sendEnrollment = (confirmTwinOf = '') => {
+    const formData = new FormData();
+    formData.append('video', faceRecordedVideo, faceRecordedVideo.name);
+    if (facePreviewFile) formData.append('preview', facePreviewFile, facePreviewFile.name);
+    if (confirmTwinOf) formData.append('confirm_twin_of', confirmTwinOf);
+    return fetch(url, {
       method: 'POST',
       body: formData,
       credentials: 'same-origin',
@@ -304,11 +382,31 @@ async function submitFaceEnrollment() {
         ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       },
     });
+  };
+  faceEnrollmentPending = true;
+  updateFaceCameraControls();
+  faceCameraStatus.textContent = `Mengirim video enrollment untuk NIM ${faceCameraNim}...`;
+  try {
+    let response = await sendEnrollment();
     if (response.status === 401) {
       window.location.assign('/login');
       return;
     }
-    const triggers = dispatchResponseTriggers(response);
+    let triggers = dispatchResponseTriggers(response);
+    const conflictNim = triggers.toast?.conflictNim;
+    if (
+      triggers.toast?.possibleDuplicate &&
+      conflictNim &&
+      window.confirm(`methics-face mendeteksi wajah mirip dengan NIM ${conflictNim}. Apakah Anda memastikan mahasiswa ini kembar dan merupakan orang yang berbeda?`)
+    ) {
+      faceCameraStatus.textContent = `Mengonfirmasi pendaftaran kembar dengan NIM ${conflictNim}...`;
+      response = await sendEnrollment(conflictNim);
+      if (response.status === 401) {
+        window.location.assign('/login');
+        return;
+      }
+      triggers = dispatchResponseTriggers(response);
+    }
     if (!response.ok) {
       throw new Error(`Server menolak enrollment (HTTP ${response.status}).`);
     }
@@ -325,10 +423,10 @@ async function submitFaceEnrollment() {
     }
 
     if (!enrollmentError) faceCameraDialog.close();
-    else faceCameraStatus.textContent = 'Enrollment gagal. Periksa notifikasi, lalu ambil ulang foto atau kirim kembali.';
+    else faceCameraStatus.textContent = 'Enrollment gagal. Periksa notifikasi, lalu rekam ulang atau kirim kembali.';
   } catch (error) {
     const message = error.message || 'Koneksi terputus saat mengirim enrollment.';
-    faceCameraStatus.textContent = `${message} Foto tetap tersimpan; Anda dapat mencoba kembali.`;
+    faceCameraStatus.textContent = `${message} Video tetap tersimpan; Anda dapat mencoba kembali.`;
     toast(message, true);
   } finally {
     faceEnrollmentPending = false;
@@ -470,7 +568,7 @@ if (faceCameraDialog) {
     try {
       const started = await startFaceCamera(faceCameraSelect.value, generation);
       if (!started || generation !== faceCameraGeneration) return;
-      faceCameraStatus.textContent = 'Kamera siap. Ambil 1–6 foto dengan pose berbeda.';
+      faceCameraStatus.textContent = 'Kamera siap. Rekam video 10 detik dengan gerakan pose perlahan.';
     } catch (error) {
       if (generation !== faceCameraGeneration) return;
       const message = error.message || 'Kamera yang dipilih gagal dibuka.';
@@ -480,15 +578,11 @@ if (faceCameraDialog) {
     }
   });
   faceCaptureButton.addEventListener('click', () => {
-    captureFacePhoto().catch((error) => toast(error.message || 'Foto dari kamera gagal diproses.', true));
+    recordFaceVideo().catch((error) => toast(error.message || 'Video gagal direkam.', true));
   });
   faceUndoCapture.addEventListener('click', () => {
-    const preview = faceCapturePreview.lastElementChild;
-    if (!preview) return;
-    URL.revokeObjectURL(preview.dataset.previewUrl);
-    preview.remove();
-    faceCapturedFiles.pop();
-    faceCameraStatus.textContent = `Foto terakhir dihapus. Tersisa ${faceCapturedFiles.length} foto.`;
+    clearFaceCaptures();
+    faceCameraStatus.textContent = 'Rekaman dihapus. Anda dapat merekam ulang video enrollment.';
     updateFaceCameraControls();
   });
   faceSubmitEnrollment.addEventListener('click', submitFaceEnrollment);

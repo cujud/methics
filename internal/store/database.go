@@ -116,15 +116,6 @@ func (db *Database) migrate(ctx context.Context) error {
 		return fmt.Errorf("index class_students: %w", err)
 	}
 
-	// Index untuk face_templates: student_id
-	_, err = db.Collection("face_templates").Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "student_id", Value: 1}},
-		Options: options.Index().SetUnique(true),
-	})
-	if err != nil {
-		return fmt.Errorf("index face_templates: %w", err)
-	}
-
 	// Index untuk scan_events
 	_, err = db.Collection("scan_events").Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "scanned_at", Value: -1}}},
@@ -138,14 +129,15 @@ func (db *Database) migrate(ctx context.Context) error {
 		return fmt.Errorf("index scan_events: %w", err)
 	}
 
-	// image_key (foto pertama) dan image_keys (semua foto enrollment, multikey):
-	// pengecekan hak akses foto enrollment.
-	_, err = db.Collection("face_templates").Indexes().CreateMany(ctx, []mongo.IndexModel{
+	// Face enrollment images are audit artifacts only; enrollment state and
+	// biometric templates are owned by methics-face.
+	_, err = db.Collection("face_images").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "student_id", Value: 1}}, Options: options.Index().SetUnique(true)},
 		{Keys: bson.D{{Key: "image_key", Value: 1}}, Options: options.Index().SetSparse(true)},
 		{Keys: bson.D{{Key: "image_keys", Value: 1}}, Options: options.Index().SetSparse(true)},
 	})
 	if err != nil {
-		return fmt.Errorf("index face_templates image_key: %w", err)
+		return fmt.Errorf("index face_images: %w", err)
 	}
 
 	return nil
