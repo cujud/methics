@@ -207,6 +207,44 @@ func qrDecision(verdict ScanVerdict, claimedNIM string, minMatch int) (status, r
 // frame → keputusan → event scan_events (source "qr"). Mahasiswa yang sudah
 // Hadir hari ini tidak dicatat dua kali.
 func (s *Server) QRCheckIn(ctx context.Context, session QRSession, nim string, frames [][]byte) (QRResult, error) {
+	return s.qrCheckIn(ctx, session, nim, "", frames)
+}
+
+func (s *Server) QRCheckInForSchedule(ctx context.Context, session QRSession, nim, scheduleID string, frames [][]byte) (QRResult, error) {
+	if scheduleID == "" {
+		return QRResult{}, ErrScheduleUnavailable
+	}
+	var schedule CourseSchedule
+	if err := s.db.Collection("schedules").FindOne(ctx, bson.M{
+		"_id": scheduleID, "active": true,
+	}).Decode(&schedule); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return QRResult{}, ErrScheduleUnavailable
+		}
+		return QRResult{}, err
+	}
+	semester, err := currentSemester(ctx, s.db)
+	if err != nil {
+		return QRResult{}, err
+	}
+	if schedule.Semester != semester || schedule.DeviceID == "" || schedule.DeviceID != session.DeviceID {
+		return QRResult{}, ErrScheduleUnavailable
+	}
+	now := time.Now().In(campusLocation)
+	inSemester, err := s.semesterContainsDate(ctx, now)
+	if err != nil {
+		return QRResult{}, err
+	}
+	if !inSemester {
+		return QRResult{}, ErrScheduleUnavailable
+	}
+	if schedule.DayOfWeek != (int(now.Weekday())+6)%7+1 || !inAttendanceWindow(schedule, now) {
+		return QRResult{}, ErrScheduleUnavailable
+	}
+	return s.qrCheckIn(ctx, session, nim, scheduleID, frames)
+}
+
+func (s *Server) qrCheckIn(ctx context.Context, session QRSession, nim, scheduleID string, frames [][]byte) (QRResult, error) {
 	nim = strings.TrimSpace(nim)
 	if !ValidNIM(nim) {
 		return QRResult{}, ErrInvalidNIM
@@ -225,6 +263,18 @@ func (s *Server) QRCheckIn(ctx context.Context, session QRSession, nim string, f
 			return QRResult{}, ErrStudentNotFound
 		}
 		return QRResult{}, err
+	}
+	var schedule CourseSchedule
+	if scheduleID != "" {
+		if err := s.db.Collection("schedules").FindOne(ctx, bson.M{"_id": scheduleID, "active": true}).Decode(&schedule); err != nil {
+			if errors.Is(err, mongo.ErrNoDocuments) {
+				return QRResult{}, ErrScheduleUnavailable
+			}
+			return QRResult{}, err
+		}
+		if student.ClassID != schedule.ClassID {
+			return QRResult{}, ErrScheduleUnavailable
+		}
 	}
 	_, enrolled, err := s.faceSubject(ctx, student.NIM)
 	if err != nil {
@@ -255,21 +305,46 @@ func (s *Server) QRCheckIn(ctx context.Context, session QRSession, nim string, f
 		StudentNIM: student.NIM, StudentName: student.Name, ClassID: student.ClassID,
 		ScannedAt: now.Format(time.RFC3339), Confidence: confidence,
 	}
-	if status == "Hadir" {
+	if status == "Hadir" || status == "Terlambat" {
 		start, end := todayRangeUTC()
 		var existing struct {
-			ScannedAt string `bson:"scanned_at"`
+			ScannedAt        string `bson:"scanned_at"`
+			Status           string `bson:"status"`
+			AttendanceStatus string `bson:"attendance_status"`
 		}
-		err := s.db.Collection("scan_events").FindOne(ctx, bson.M{
-			"student_id": student.ID, "status": "Hadir",
-			"scanned_at": bson.M{"$gte": start, "$lt": end},
-		}, options.FindOne().SetSort(bson.D{{Key: "scanned_at", Value: 1}})).Decode(&existing)
+		filter := bson.M{
+			"student_id": student.ID,
+			"status":     bson.M{"$in": bson.A{"Hadir", "Terlambat"}},
+		}
+		if scheduleID != "" {
+			filter["schedule_id"] = scheduleID
+			filter["attendance_date"] = time.Now().In(campusLocation).Format("2006-01-02")
+		} else {
+			filter["scanned_at"] = bson.M{"$gte": start, "$lt": end}
+			filter["status"] = "Hadir"
+		}
+		err := s.db.Collection("scan_events").FindOne(ctx, filter,
+			options.FindOne().SetSort(bson.D{{Key: "scanned_at", Value: 1}})).Decode(&existing)
 		if err == nil {
-			out.Result, out.Message, out.ScannedAt = QRResultAlready, "Sudah tercatat hadir hari ini.", existing.ScannedAt
+			out.Result, out.Message, out.ScannedAt = QRResultAlready, "Kehadiran mata kuliah ini sudah tercatat.", existing.ScannedAt
+			existingStatus := existing.AttendanceStatus
+			if existingStatus == "" {
+				existingStatus = existing.Status
+			}
+			if existingStatus != "" {
+				out.Status = existingStatus
+			}
 			return out, nil
 		}
 		if !errors.Is(err, mongo.ErrNoDocuments) {
 			return QRResult{}, err
+		}
+	}
+	if scheduleID != "" {
+		if time.Now().In(campusLocation).After(scheduleStart(time.Now().In(campusLocation), schedule).Add(15 * time.Minute)) {
+			out.Status = "Terlambat"
+			out.Result = "terlambat"
+			out.Message = "Kehadiran tercatat terlambat."
 		}
 	}
 
@@ -289,18 +364,50 @@ func (s *Server) QRCheckIn(ctx context.Context, session QRSession, nim string, f
 		"frames_with_face": verdict.FramesWithFace,
 		"frames_matched":   verdict.FramesMatched,
 	}
+	if scheduleID != "" {
+		localDate := time.Now().In(campusLocation).Format("2006-01-02")
+		event["schedule_id"] = scheduleID
+		event["attendance_date"] = localDate
+		event["status"] = out.Status
+		event["attendance_status"] = out.Status
+		if out.Status == "Hadir" || out.Status == "Terlambat" {
+			event["_id"] = fmt.Sprintf("attendance:%s:%s:%s", student.ID, scheduleID, localDate)
+		}
+	}
+	imageKey := ""
 	if s.images != nil {
 		evidence := frames[verdict.BestFrame]
 		ext, contentType := imageExtension(evidence)
-		if key := s.uploadImage(ctx, scanImageKey(session.DeviceID, now, ext), contentType, evidence); key != "" {
-			event["image_key"] = key
+		imageKey = s.uploadImage(ctx, scanImageKey(session.DeviceID, now, ext), contentType, evidence)
+		if imageKey != "" {
+			event["image_key"] = imageKey
 		}
 	}
 	if _, err := s.db.Collection("scan_events").InsertOne(ctx, event); err != nil {
+		if scheduleID != "" && mongo.IsDuplicateKeyError(err) {
+			s.deleteImage(ctx, imageKey)
+			var existing struct {
+				ScannedAt        string `bson:"scanned_at"`
+				Status           string `bson:"status"`
+				AttendanceStatus string `bson:"attendance_status"`
+			}
+			if lookupErr := s.db.Collection("scan_events").FindOne(ctx, bson.M{
+				"_id": event["_id"],
+			}).Decode(&existing); lookupErr != nil {
+				return QRResult{}, lookupErr
+			}
+			existingStatus := existing.AttendanceStatus
+			if existingStatus == "" {
+				existingStatus = existing.Status
+			}
+			out.Result, out.Message, out.ScannedAt, out.Status = QRResultAlready, "Kehadiran mata kuliah ini sudah tercatat.", existing.ScannedAt, existingStatus
+			return out, nil
+		}
+		s.deleteImage(ctx, imageKey)
 		return QRResult{}, err
 	}
 	log.Printf("absen qr %s nim=%s: %s (%s) foto=%d wajah=%d cocok=%d skor=%.2f",
-		session.DeviceID, student.NIM, status, result, verdict.FramesTotal, verdict.FramesWithFace, verdict.FramesMatched, confidence)
+		session.DeviceID, student.NIM, out.Status, out.Result, verdict.FramesTotal, verdict.FramesWithFace, verdict.FramesMatched, confidence)
 	return out, nil
 }
 
@@ -308,6 +415,8 @@ func qrMessage(result, reason string) string {
 	switch result {
 	case QRResultPresent:
 		return "Kehadiran tercatat."
+	case "terlambat":
+		return "Kehadiran tercatat terlambat."
 	case QRResultReview:
 		return "Absen diterima dan menunggu tinjauan dosen. Wajah hanya cocok di sebagian foto."
 	case QRResultMismatch:

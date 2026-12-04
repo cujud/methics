@@ -140,6 +140,30 @@ func (db *Database) migrate(ctx context.Context) error {
 		return fmt.Errorf("index face_images: %w", err)
 	}
 
+	_, err = db.Collection("mobile_sessions").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "token_hash", Value: 1}}, Options: options.Index().SetUnique(true)},
+		{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
+		{Keys: bson.D{{Key: "student_id", Value: 1}}},
+	})
+	if err != nil {
+		return fmt.Errorf("index mobile_sessions: %w", err)
+	}
+
+	_, err = db.Collection("schedules").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "class_id", Value: 1}, {Key: "semester", Value: 1}, {Key: "day_of_week", Value: 1}, {Key: "start_time", Value: 1}}},
+		{Keys: bson.D{{Key: "device_id", Value: 1}}, Options: options.Index().SetSparse(true)},
+	})
+	if err != nil {
+		return fmt.Errorf("index schedules: %w", err)
+	}
+
+	_, err = db.Collection("scan_events").Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "student_id", Value: 1}, {Key: "schedule_id", Value: 1}, {Key: "scanned_at", Value: -1}},
+	})
+	if err != nil {
+		return fmt.Errorf("index scan_events student schedule: %w", err)
+	}
+
 	return nil
 }
 

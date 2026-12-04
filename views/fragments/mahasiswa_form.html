@@ -3,7 +3,7 @@
   <div class="dialog-head">
     <div>
       <h2 id="studentDialogTitle">Daftarkan mahasiswa</h2>
-      <p>Identitas tidak otomatis memiliki template wajah.</p>
+      <p>Password ini langsung mengaktifkan login mobile. Template wajah didaftarkan terpisah.</p>
     </div><button class="icon-button" type="button" id="closeStudentDialog" aria-label="Tutup"><i
         data-lucide="x"></i></button>
   </div>
@@ -15,6 +15,8 @@
     <label class="field">NIM<input name="nim" required minlength="9" maxlength="9" pattern="[0-9]{9}" inputmode="numeric"
         title="9 digit angka, mis. 241011001" placeholder="241011001"
         value="{{.NIM}}"></label>
+    <label class="field">Password awal mobile<input name="mobilePassword" type="password" required minlength="12"
+        maxlength="72" autocomplete="new-password" placeholder="Minimal 12 karakter"></label>
     <label class="field">Kelas<select name="classId" required>
         <option value="">Pilih kelas</option>
         {{range .Classes}}<option value="{{.ID}}" {{if eq .ID $.ClassID}}selected{{end}}>{{.Name}} ({{.ID}})</option>

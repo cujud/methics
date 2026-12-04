@@ -48,6 +48,7 @@ var dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("timing-equalizati
 
 // MinPasswordLength adalah panjang minimal password akun staf.
 const MinPasswordLength = 12
+const MaxPasswordLength = 72
 
 func (db *Database) CreateUser(ctx context.Context, username, password, displayName, role string, classIDs []string) error {
 	username = strings.TrimSpace(username)

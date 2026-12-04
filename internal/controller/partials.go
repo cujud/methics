@@ -15,6 +15,7 @@ import (
 
 	"dash.algorithmics/internal/api"
 	"dash.algorithmics/internal/security"
+	"dash.algorithmics/internal/store"
 )
 
 // Partials merender fragment HTML (htmx) untuk pembaruan sebagian halaman.
@@ -430,14 +431,17 @@ func (p *Partials) createStudent(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	nim := strings.TrimSpace(r.PostFormValue("nim"))
 	classID := strings.TrimSpace(r.PostFormValue("classId"))
+	mobilePassword := r.PostFormValue("mobilePassword")
 
-	if _, err := p.server.CreateStudent(r.Context(), name, nim, classID); err != nil {
+	if _, err := p.server.CreateStudent(r.Context(), name, nim, classID, mobilePassword); err != nil {
 		message := "Mahasiswa gagal disimpan."
 		switch {
 		case errors.Is(err, api.ErrMissingFields):
-			message = "Nama, NIM, dan kelas wajib diisi."
+			message = "Nama, NIM, kelas, dan password mobile wajib diisi."
 		case errors.Is(err, api.ErrInvalidNIM):
 			message = "NIM harus 9 digit angka, mis. 241011001."
+		case errors.Is(err, store.ErrInvalidMobilePassword):
+			message = "Password mobile harus minimal 12 karakter dan maksimal 72 byte."
 		case errors.Is(err, api.ErrStudentExists):
 			message = "NIM sudah terdaftar."
 		case errors.Is(err, api.ErrInvalidClass):

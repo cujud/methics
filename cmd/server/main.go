@@ -116,6 +116,7 @@ func main() {
 	deviceAPI := apiServer.DeviceHandler()
 	router := http.NewServeMux()
 	router.HandleFunc("GET /eggs", web.Eggs)
+	router.Handle("/api/mobile/v1/", security.MobileCORS(config.MobileAllowedOrigins)(apiServer.MobileHandler()))
 	router.Handle("POST /api/v1/scans", deviceAPI)
 	router.Handle("GET /api/v1/health", deviceAPI)
 	router.Handle("GET /api/v1/devices/ping", deviceAPI)

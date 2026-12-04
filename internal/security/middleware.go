@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -14,9 +15,11 @@ import (
 
 	"dash.algorithmics/internal/store"
 	"github.com/alexedwards/scs/v2"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 type principalKey struct{}
+type mobilePrincipalKey struct{}
 
 // Principal adalah identitas staf yang sedang login, dimuat ulang dari
 // koleksi users pada setiap request oleh RequireSession.
@@ -27,6 +30,13 @@ type Principal struct {
 	Role        string
 	ClassIDs    []string
 	PhotoKey    string
+}
+
+type MobilePrincipal struct {
+	StudentID string
+	NIM       string
+	Name      string
+	ClassID   string
 }
 
 type loginWindow struct {
@@ -58,6 +68,46 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 // WithPrincipal memasang Principal ke context request.
 func WithPrincipal(r *http.Request, principal Principal) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), principalKey{}, principal))
+}
+
+func MobilePrincipalFromContext(ctx context.Context) (MobilePrincipal, bool) {
+	principal, ok := ctx.Value(mobilePrincipalKey{}).(MobilePrincipal)
+	return principal, ok
+}
+
+func RequireMobileSession(database *store.Database) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			token := bearerToken(r)
+			if token == "" {
+				writeJSONError(w, http.StatusUnauthorized, "unauthorized", "Silakan login untuk melanjutkan.")
+				return
+			}
+			student, err := database.StudentByMobileToken(r.Context(), token)
+			if err != nil {
+				if !errors.Is(err, mongo.ErrNoDocuments) {
+					log.Printf("mobile session lookup: %v", err)
+					writeJSONError(w, http.StatusInternalServerError, "database_error", "Sesi tidak dapat diperiksa.")
+					return
+				}
+				writeJSONError(w, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid atau telah berakhir.")
+				return
+			}
+			principal := MobilePrincipal{
+				StudentID: student.ID, NIM: student.NIM, Name: student.Name, ClassID: student.ClassID,
+			}
+			ctx := context.WithValue(r.Context(), mobilePrincipalKey{}, principal)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+func bearerToken(r *http.Request) string {
+	value := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(value) < 7 || !strings.EqualFold(value[:7], "Bearer ") {
+		return ""
+	}
+	return strings.TrimSpace(value[7:])
 }
 
 // RequireSession mewajibkan sesi staf. User (role, class_ids, status aktif)

@@ -403,6 +403,20 @@ func (s *Server) receiveScan(w http.ResponseWriter, r *http.Request) {
 		"frames_with_face": verdict.FramesWithFace,
 		"frames_matched":   verdict.FramesMatched,
 	}
+	if faceVerified && status == "Hadir" {
+		schedule, found, scheduleErr := s.scheduleForScan(ctx, eventClass, deviceID, scannedAt)
+		if scheduleErr != nil {
+			log.Printf("scan %s: jadwal tidak dapat ditautkan untuk mahasiswa %s: %v", deviceID, student.NIM, scheduleErr)
+		} else if found {
+			attendanceStatus := "Hadir"
+			if scannedAt.In(campusLocation).After(scheduleStart(scannedAt.In(campusLocation), schedule).Add(15 * time.Minute)) {
+				attendanceStatus = "Terlambat"
+			}
+			event["schedule_id"] = schedule.ID
+			event["attendance_date"] = scannedAt.In(campusLocation).Format("2006-01-02")
+			event["attendance_status"] = attendanceStatus
+		}
+	}
 	if s.images != nil {
 		evidence := frames[verdict.BestFrame]
 		ext, contentType := imageExtension(evidence)

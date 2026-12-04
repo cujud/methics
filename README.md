@@ -24,6 +24,7 @@ Untuk orientasi cepat AI/kontributor berikutnya, mulai dari
 | Firmware tambahan | alat commissioning perangkat, tidak termasuk runtime server |
 | Face Recognition Service Python (repository terpisah, SCRFD + ArcFace) | terhubung ke Go untuk enrollment & scan ([repository layanan](https://git.algorithmics.web.id/hutao/methics-face), [integrasi Face Recognition Service](#integrasi-face-recognition-service)) |
 | Absen QR: layar QR dinamis (`devices/esp32_qr_display`) + halaman `/absen` di HP mahasiswa dengan verifikasi swafoto | tersedia; uji di HP dan commissioning layar sebelum dipakai ([Absen QR](#absen-qr)) |
+| Backend aplikasi mobile mahasiswa (Bearer auth, profil, jadwal kuliah, riwayat, QR/face check-in) | tersedia; akun dan jadwal disiapkan administrator melalui API |
 | Penyimpanan foto wajah di Garage (S3) + retensi otomatis | ada, opsional (`S3_*`); tautan foto di halaman Log |
 | Operasi aplikasi | production-only |
 
@@ -156,6 +157,7 @@ dan disegarkan oleh htmx dari `/partials/*` (bukan SPA/JSON render).
 | `IMAGE_RETENTION_DAYS` | `30` | masa simpan foto scan berstatus `Hadir`; `0` = tanpa batas |
 | `IMAGE_REVIEW_RETENTION_DAYS` | `90` | masa simpan foto scan `Perlu ditinjau`/`Ditolak`; `0` = tanpa batas |
 | `HTTP_ADDR` | `:8080` | alamat listen |
+| `MOBILE_ALLOWED_ORIGINS` | `capacitor://localhost,http://localhost,https://localhost` | origin yang diizinkan mengakses API mobile; pisahkan dengan koma |
 | `STATIC_DIR` | `static` | lokasi aset |
 | `VIEW_DIR` | `views` | lokasi template |
 | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | — | wajib saat belum ada administrator aktif; password ≥ 12 karakter |
@@ -368,12 +370,92 @@ Detail di [kontrak API](#kontrak-api). Ringkasan:
 - `POST /api/v1/scans` — perangkat (multipart `device_id`, `class_id` opsional, `captured_at`, `liveness_passed`, 1–6 `image`; bearer + HMAC)
 - `GET|POST /api/v1/devices/ping` — heartbeat perangkat
 - `GET /api/v1/images/{key...}` — foto enrollment/scan dari Garage (session staf; dosen hanya kelasnya)
+- `POST /api/mobile/v1/auth/login`, `POST /api/mobile/v1/auth/logout` — login NIM/password dan logout bearer token
+- `GET /api/mobile/v1/me`, `/home`, `/schedule`, `/attendance` — profil, beranda, jadwal, dan riwayat mahasiswa (Bearer)
+- `POST /api/mobile/v1/attendance/qr`, `/attendance/face` — absensi terjadwal dengan QR + foto wajah, atau face check-in (Bearer)
+- `GET|POST|PUT|DELETE /api/v1/schedules` dan `GET|PUT /api/v1/academic/semester` — pengelolaan jadwal dan periode aktif oleh staf
+- `PUT|DELETE /api/v1/students/{nim}/mobile-account` — set/reset password atau nonaktifkan akun mobile (administrator)
 
 HMAC dan timestamp melindungi integritas request dan membantu menolak replay;
 keduanya tidak membuktikan bahwa wajah hidup. Implementasi ini belum melakukan
 liveness detection, dan tidak boleh dipakai untuk keputusan kehadiran berisiko
 tinggi tanpa mekanisme anti-spoof tervalidasi, persetujuan yang sesuai, serta
 peninjauan manusia untuk hasil tidak pasti.
+
+### Backend aplikasi mobile
+
+API mobile menerima `Authorization: Bearer <accessToken>` dan tidak memakai
+cookie/CSRF. Token acak berlaku 30 hari, disimpan sebagai hash di MongoDB, dan
+dicabut saat logout, password di-reset, akun dinonaktifkan, atau data mahasiswa
+dihapus. Password akun mobile berbeda dari NIM, disimpan dengan bcrypt, dan
+ditetapkan/reset oleh administrator melalui `PUT
+/api/v1/students/{nim}/mobile-account` dengan JSON `{"password":"..."}`.
+Password minimal 12 karakter dan maksimal 72 byte. Akun mahasiswa yang belum
+ditetapkan password-nya belum dapat login.
+Saat mendaftarkan mahasiswa baru, admin mengisi password awal di formulir
+mahasiswa atau mengirim `mobilePassword` ke `POST /api/v1/students`. Untuk
+mahasiswa yang sudah ada, admin menetapkan password satu per satu melalui
+`PUT /api/v1/students/{nim}/mobile-account`. Login mobile menggunakan NIM dan
+password; nama profil diambil dari data mahasiswa yang terdaftar.
+
+Sebelum aplikasi dipakai, administrator mengatur semester melalui
+`PUT /api/v1/academic/semester`:
+
+```json
+{"semester":"Ganjil 2026/27","startDate":"2026-09-01","endDate":"2027-01-31"}
+```
+
+Jadwal dibuat melalui `POST /api/v1/schedules` (administrator atau dosen untuk
+kelas yang ditugaskan). Contoh:
+
+```json
+{
+  "courseCode":"IF301",
+  "name":"Pemrograman Web",
+  "classId":"IK24-A",
+  "room":"Lab Komputer 2",
+  "lecturer":"Nama Dosen",
+  "dayOfWeek":2,
+  "startTime":"08:00",
+  "endTime":"09:40",
+  "semester":"Ganjil 2026/27",
+  "deviceId":"ESP32-QR-A1"
+}
+```
+
+`dayOfWeek` memakai ISO-8601 (Senin `1` sampai Minggu `7`). `deviceId` wajib
+diisi untuk check-in QR dan harus menunjuk perangkat yang terdaftar; check-in
+diterima mulai 10 menit sebelum kelas hingga 15 menit setelah selesai, dan
+status berubah menjadi **Terlambat** setelah 15 menit dari waktu mulai.
+Pengelolaan jadwal tersedia melalui `GET /api/v1/schedules` (filter
+`semester`/`active`), `PUT /api/v1/schedules/{id}`, dan
+`DELETE /api/v1/schedules/{id}`. Jadwal aktif yang bertumpang-tindih untuk
+kelas, hari, dan semester yang sama ditolak.
+
+Endpoint aplikasi:
+
+| Method & path | Keterangan |
+| --- | --- |
+| `POST /api/mobile/v1/auth/login` | JSON `{"nim":"...","password":"..."}`; merespons `accessToken`, `expiresAt`, dan identitas dasar |
+| `POST /api/mobile/v1/auth/logout` | mencabut token saat ini |
+| `GET /api/mobile/v1/me` | NIM, nama, program/kelas |
+| `GET /api/mobile/v1/home` | status jadwal hari ini, kelas berikutnya, dan rekap semester |
+| `GET /api/mobile/v1/schedule?from=YYYY-MM-DD&to=YYYY-MM-DD` | jadwal berulang per tanggal; rentang maksimal 31 hari, default 7 hari |
+| `GET /api/mobile/v1/attendance?from=...&to=...&status=...` | riwayat terjadwal; default bulan berjalan sampai hari ini; status `Hadir`, `Terlambat`, `Tidak hadir`, atau `Semua` |
+| `POST /api/mobile/v1/attendance/qr` | multipart `schedule_id`, `d`, `w`, `c`, dan 2–3 file `image`; QR harus aktif untuk jadwal/perangkat tersebut |
+| `POST /api/mobile/v1/attendance/face` | multipart `schedule_id` dan 2–3 file `image`; identitas wajah harus cocok dengan mahasiswa yang login |
+
+Check-in QR tetap menjalankan verifikasi wajah yang sama dengan alur QR web;
+klien tidak dapat mengirim NIM mahasiswa lain. Mode face/AR hanya memverifikasi
+identitas dari frame kamera dan jadwal yang sedang aktif; tidak mengukur
+lokasi perangkat atau memastikan liveness, sehingga bukan bukti anti-spoof.
+Ringkasan absensi menghitung setiap jadwal mingguan aktif di dalam rentang
+semester sebagai pertemuan; kalender libur atau pembatalan per tanggal belum
+dimodelkan. Sesuaikan jadwal aktif dan rentang semester bila ada perubahan
+jadwal akademik.
+Untuk mengakses API dari WebView Capacitor, origin default sudah mencakup
+`capacitor://localhost` dan localhost. Tambahkan origin dev/produksi yang
+spesifik ke `MOBILE_ALLOWED_ORIGINS`; jangan gunakan wildcard.
 
 ## Panduan Hardening MongoDB Menuju Production
 
@@ -805,19 +887,36 @@ status yang jumlahnya > 0.
 
 ##### `POST /api/v1/students` — administrator + CSRF
 
-Request `application/json` (maks 1 MiB):
+Request `application/json` (maks 1 MiB). Password awal per mahasiswa wajib
+disiapkan administrator; tidak ada password bersama atau password turunan dari
+NIM:
 
 ```json
-{ "name": "Fajar Nugroho", "nim": "241011006", "classId": "IK24-A" }
+{
+  "name": "Fajar Nugroho",
+  "nim": "241011006",
+  "classId": "IK24-A",
+  "mobilePassword": "password-awal-kuat"
+}
 ```
 
 `nim` wajib **9 digit angka** (mis. `241011001`); `classId` di-uppercase. Respons `201`:
 
 ```json
-{ "id": "student-241011006", "nim": "241011006", "name": "Fajar Nugroho", "classId": "IK24-A", "faceEnrolled": false }
+{
+  "id": "student-241011006",
+  "nim": "241011006",
+  "name": "Fajar Nugroho",
+  "classId": "IK24-A",
+  "mobileAccountEnabled": true,
+  "faceEnrolled": false
+}
 ```
 
-Error: `400 invalid_json | missing_fields | invalid_nim | invalid_class`, `409 student_exists`.
+Password mobile wajib minimal 12 karakter, maksimal 72 byte, dan disimpan
+sebagai bcrypt hash; field ini tidak pernah dikembalikan oleh API. Error:
+`400 invalid_json | missing_fields |
+invalid_nim | invalid_class | invalid_password`, `409 student_exists`.
 
 ##### `DELETE /api/v1/students/{nim}` — administrator + CSRF
 

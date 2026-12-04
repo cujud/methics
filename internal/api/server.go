@@ -26,10 +26,11 @@ import (
 )
 
 type Config struct {
-	Environment      string
-	FaceServiceURL   string
-	FaceServiceToken string
-	DeviceToken      string
+	Environment          string
+	MobileAllowedOrigins []string
+	FaceServiceURL       string
+	FaceServiceToken     string
+	DeviceToken          string
 	// ScanMinMatchFrames: jumlah frame minimal yang cocok dengan mahasiswa
 	// yang sama agar scan langsung Hadir tanpa bukti liveness dari perangkat
 	// (SCAN_MIN_MATCH_FRAMES, default 2). Lihat scan.go.
@@ -105,7 +106,15 @@ func (s *Server) StaffHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/dashboard", s.dashboard)
 	mux.HandleFunc("GET /api/v1/classes", s.classes)
 	mux.HandleFunc("GET /api/v1/reports", s.reports)
+	mux.HandleFunc("GET /api/v1/schedules", s.scheduleList)
+	mux.HandleFunc("POST /api/v1/schedules", s.createSchedule)
+	mux.HandleFunc("PUT /api/v1/schedules/{id}", s.updateSchedule)
+	mux.HandleFunc("DELETE /api/v1/schedules/{id}", s.deleteSchedule)
+	mux.HandleFunc("GET /api/v1/academic/semester", s.getCurrentSemester)
+	mux.HandleFunc("PUT /api/v1/academic/semester", s.setCurrentSemester)
 	mux.HandleFunc("POST /api/v1/students", s.createStudent)
+	mux.HandleFunc("PUT /api/v1/students/{nim}/mobile-account", s.setStudentMobilePassword)
+	mux.HandleFunc("DELETE /api/v1/students/{nim}/mobile-account", s.disableStudentMobileAccount)
 	mux.HandleFunc("POST /api/v1/students/{nim}/face-template", s.enrollFace)
 	mux.HandleFunc("GET /api/v1/face/models", s.listFaceModels)
 	mux.HandleFunc("POST /api/v1/face/models/download", s.downloadFaceModel)
@@ -719,12 +728,15 @@ func ValidNIM(nim string) bool { return nimPattern.MatchString(nim) }
 
 // CreateStudent memvalidasi dan menyimpan mahasiswa baru. Dipakai endpoint JSON
 // dan fragment htmx agar aturan validasi tetap satu sumber.
-func (s *Server) CreateStudent(ctx context.Context, name, nim, classID string) (string, error) {
+func (s *Server) CreateStudent(ctx context.Context, name, nim, classID, mobilePassword string) (string, error) {
 	name = strings.TrimSpace(name)
 	nim = strings.TrimSpace(strings.ToUpper(nim))
 	classID = strings.TrimSpace(strings.ToUpper(classID))
 	if name == "" || nim == "" || classID == "" {
 		return "", ErrMissingFields
+	}
+	if err := store.ValidateMobilePassword(mobilePassword); err != nil {
+		return "", err
 	}
 	if !ValidNIM(nim) {
 		return "", ErrInvalidNIM
@@ -753,6 +765,12 @@ func (s *Server) CreateStudent(ctx context.Context, name, nim, classID string) (
 			return "", ErrStudentExists
 		}
 		return "", err
+	}
+	if err := s.db.SetStudentMobilePassword(ctx, nim, mobilePassword); err != nil {
+		if _, rollbackErr := s.db.Collection("students").DeleteOne(ctx, bson.M{"_id": id}); rollbackErr != nil {
+			log.Printf("rollback mahasiswa %s setelah gagal mengaktifkan akun mobile: %v", nim, rollbackErr)
+		}
+		return "", fmt.Errorf("set initial mobile password: %w", err)
 	}
 	_, _ = s.db.Collection("class_students").InsertOne(ctx, bson.M{
 		"class_id":   classID,
@@ -1252,15 +1270,16 @@ func (s *Server) createStudent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Name    string `json:"name"`
-		NIM     string `json:"nim"`
-		ClassID string `json:"classId"`
+		Name           string `json:"name"`
+		NIM            string `json:"nim"`
+		ClassID        string `json:"classId"`
+		MobilePassword string `json:"mobilePassword"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Body JSON tidak valid.")
 		return
 	}
-	id, err := s.CreateStudent(r.Context(), input.Name, input.NIM, input.ClassID)
+	id, err := s.CreateStudent(r.Context(), input.Name, input.NIM, input.ClassID, input.MobilePassword)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrMissingFields):
@@ -1271,6 +1290,9 @@ func (s *Server) createStudent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "student_exists", "NIM sudah terdaftar atau data tidak valid.")
 		case errors.Is(err, ErrInvalidClass):
 			writeError(w, http.StatusBadRequest, "invalid_class", "Kelas tidak ditemukan.")
+		case errors.Is(err, store.ErrInvalidMobilePassword):
+			writeError(w, http.StatusBadRequest, "invalid_password", fmt.Sprintf(
+				"Password mobile harus minimal %d karakter dan maksimal %d byte.", store.MinPasswordLength, store.MaxPasswordLength))
 		default:
 			writeError(w, http.StatusInternalServerError, "database_error", "Gagal menyimpan mahasiswa.")
 		}
@@ -1278,7 +1300,8 @@ func (s *Server) createStudent(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id": id, "nim": strings.ToUpper(strings.TrimSpace(input.NIM)),
-		"name": strings.TrimSpace(input.Name), "classId": strings.ToUpper(strings.TrimSpace(input.ClassID)), "faceEnrolled": false,
+		"name": strings.TrimSpace(input.Name), "classId": strings.ToUpper(strings.TrimSpace(input.ClassID)),
+		"mobileAccountEnabled": true, "faceEnrolled": false,
 	})
 }
 
@@ -1535,12 +1558,17 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 }
 
 func ParseConfig() Config {
+	allowedOrigins := strings.Split(env("MOBILE_ALLOWED_ORIGINS", "capacitor://localhost,http://localhost,https://localhost"), ",")
+	for i, origin := range allowedOrigins {
+		allowedOrigins[i] = strings.TrimSpace(origin)
+	}
 	return Config{
-		Environment:        strings.TrimSpace(os.Getenv("APP_ENV")),
-		FaceServiceURL:     env("FACE_SERVICE_URL", "http://127.0.0.1:8000"),
-		FaceServiceToken:   os.Getenv("FACE_SERVICE_TOKEN"),
-		DeviceToken:        os.Getenv("DEVICE_TOKEN"),
-		ScanMinMatchFrames: int(envFloat("SCAN_MIN_MATCH_FRAMES", 2)),
+		Environment:          strings.TrimSpace(os.Getenv("APP_ENV")),
+		MobileAllowedOrigins: allowedOrigins,
+		FaceServiceURL:       env("FACE_SERVICE_URL", "http://127.0.0.1:8000"),
+		FaceServiceToken:     os.Getenv("FACE_SERVICE_TOKEN"),
+		DeviceToken:          os.Getenv("DEVICE_TOKEN"),
+		ScanMinMatchFrames:   int(envFloat("SCAN_MIN_MATCH_FRAMES", 2)),
 		ImageStorage: storage.Config{
 			Endpoint:        strings.TrimSpace(os.Getenv("S3_ENDPOINT")),
 			Region:          env("S3_REGION", "garage"),

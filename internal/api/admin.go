@@ -81,6 +81,7 @@ func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) 
 		collection string
 		filter     bson.M
 	}{
+		{"mobile_sessions", bson.M{"student_id": student.ID}},
 		{"scan_events", bson.M{"student_id": student.ID}},
 		{"face_images", bson.M{"student_id": student.ID}},
 		{"class_students", bson.M{"student_id": student.ID}},
