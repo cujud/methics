@@ -1,3 +1,6 @@
 [submodule "methics-face"]
 	path = methics-face
 	url = https://github.com/AkihikoSaburo/methics-face
+[submodule "methics-mobile"]
+	path = methics-mobile
+	url = https://github.com/framm446/methics-mobile.git
