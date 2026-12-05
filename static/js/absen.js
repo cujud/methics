@@ -128,9 +128,9 @@
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (busy || finished || expired) return;
-    const nim = nimInput.value.trim();
-    if (!/^\d{9}$/.test(nim)) {
-      setStatus('NIM harus 9 digit angka.', 'error');
+    const nim = nimInput.value.trim().toUpperCase();
+    if (!/^[A-Za-z0-9._-]{1,20}$/.test(nim)) {
+      setStatus('NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip.', 'error');
       nimInput.focus();
       return;
     }

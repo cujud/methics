@@ -12,8 +12,8 @@
     {{if .Error}}<p class="field-error" role="alert">{{.Error}}</p>{{end}}
     <label class="field">Nama lengkap<input name="name" required maxlength="120" autocomplete="name"
         placeholder="Nama mahasiswa" value="{{.Name}}"></label>
-    <label class="field">NIM<input name="nim" required minlength="9" maxlength="9" pattern="[0-9]{9}" inputmode="numeric"
-        title="9 digit angka, mis. 241011001" placeholder="241011001"
+    <label class="field">NIM<input name="nim" required minlength="1" maxlength="20" pattern="[A-Za-z0-9._-]{1,20}" autocapitalize="characters" spellcheck="false"
+        title="1-20 karakter: huruf, angka, titik, garis bawah, atau strip" placeholder="D121211001"
         value="{{.NIM}}"></label>
     <label class="field">Password awal mobile<input name="mobilePassword" type="password" required minlength="12"
         maxlength="72" autocomplete="new-password" placeholder="Minimal 12 karakter"></label>

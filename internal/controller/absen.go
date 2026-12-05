@@ -85,7 +85,7 @@ func (a *Absen) Submit(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, api.ErrInvalidNIM):
-			absenError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 9 digit angka.")
+			absenError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip.")
 		case errors.Is(err, api.ErrTooManyAttempts):
 			absenError(w, http.StatusTooManyRequests, "too_many_attempts", "Terlalu banyak percobaan untuk NIM ini. Coba lagi 10 menit lagi atau hubungi dosen.")
 		case errors.Is(err, api.ErrStudentNotFound), errors.Is(err, api.ErrNotEnrolled):

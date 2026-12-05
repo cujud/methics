@@ -439,7 +439,7 @@ func (p *Partials) createStudent(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, api.ErrMissingFields):
 			message = "Nama, NIM, kelas, dan password mobile wajib diisi."
 		case errors.Is(err, api.ErrInvalidNIM):
-			message = "NIM harus 9 digit angka, mis. 241011001."
+			message = "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip."
 		case errors.Is(err, store.ErrInvalidMobilePassword):
 			message = "Password mobile harus minimal 12 karakter dan maksimal 72 byte."
 		case errors.Is(err, api.ErrStudentExists):

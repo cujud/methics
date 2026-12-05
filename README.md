@@ -25,6 +25,7 @@ Untuk orientasi cepat AI/kontributor berikutnya, mulai dari
 | Face Recognition Service Python (repository terpisah, SCRFD + ArcFace) | terhubung ke Go untuk enrollment & scan ([repository layanan](https://git.algorithmics.web.id/hutao/methics-face), [integrasi Face Recognition Service](#integrasi-face-recognition-service)) |
 | Absen QR: layar QR dinamis (`devices/esp32_qr_display`) + halaman `/absen` di HP mahasiswa dengan verifikasi swafoto | tersedia; uji di HP dan commissioning layar sebelum dipakai ([Absen QR](#absen-qr)) |
 | Backend aplikasi mobile mahasiswa (Bearer auth, profil, jadwal kuliah, riwayat, QR/face check-in) | tersedia; akun dan jadwal disiapkan administrator melalui API |
+| API scan asinkron methics-face → Go (callback, polling IoT, QR kandidat) | tersedia di Go; perlu integrasi `/scans` pada methics-face dan firmware IoT |
 | Penyimpanan foto wajah di Garage (S3) + retensi otomatis | ada, opsional (`S3_*`); tautan foto di halaman Log |
 | Operasi aplikasi | production-only |
 
@@ -64,6 +65,14 @@ devices/                  firmware Arduino: esp32_scanner (perangkat absensi), e
                           firmware commissioning perangkat
 docs/diagram.excalidraw   diagram arsitektur
 ```
+
+`methics-face/` dan `methics-mobile/` adalah Git submodule dengan repo dan
+riwayatnya masing-masing. Salinan aplikasi Vue yang dipakai untuk pengembangan,
+`methics-mobile-dev/`, diabaikan oleh Git root dan tidak memiliki repo Git
+bersarang; perubahan di sana tidak otomatis tersimpan di repo mobile. Checkout
+`methics-mobile/` saat ini juga tidak berisi source Vue tersebut. Sebelum rilis,
+pastikan perubahan mobile dipindahkan ke repo mobile yang benar dan gitlink
+submodule yang dipin memang versi yang akan dirilis.
 
 ## Mulai cepat
 
@@ -234,7 +243,7 @@ wajah cocok dengan pemilik NIM.
 3. `static/js/absen.js` mengambil 3 swafoto berjeda ±0,45 detik dan mengirim
    `POST /absen` (multipart: `d`, `w`, `c`, `nim`, `image`×1–3, header
    `X-CSRF-Token`). Kode QR diperiksa ulang.
-4. `api.QRCheckIn`: NIM 9 digit → batas 6 percobaan/10 menit per NIM →
+4. `api.QRCheckIn`: NIM 1–20 karakter sesuai format methics-face → batas 6 percobaan/10 menit per NIM →
    mahasiswa & status enrollment dari `/subjects/{nim}` → `matchFrames` +
    `decideFrames` (hasil `/identify`, sama dengan scan perangkat) →
    `qrDecision`:
@@ -368,6 +377,7 @@ Detail di [kontrak API](#kontrak-api). Ringkasan:
 - `DELETE /api/v1/students/{nim}` — administrator + CSRF (hapus mahasiswa + data wajah, foto, riwayat scan)
 - `GET|POST /api/v1/staff`, `DELETE /api/v1/staff/{id}` — administrator + CSRF (akun dosen)
 - `POST /api/v1/scans` — perangkat (multipart `device_id`, `class_id` opsional, `captured_at`, `liveness_passed`, 1–6 `image`; bearer + HMAC)
+- `POST /api/v1/face-results`, `GET /api/v1/scans/{scan_id}` — callback hasil Face dan polling perangkat (lihat [alur scan asinkron](#alur-scan-asinkron))
 - `GET|POST /api/v1/devices/ping` — heartbeat perangkat
 - `GET /api/v1/images/{key...}` — foto enrollment/scan dari Garage (session staf; dosen hanya kelasnya)
 - `POST /api/mobile/v1/auth/login`, `POST /api/mobile/v1/auth/logout` — login NIM/password dan logout bearer token
@@ -444,6 +454,7 @@ Endpoint aplikasi:
 | `GET /api/mobile/v1/attendance?from=...&to=...&status=...` | riwayat terjadwal; default bulan berjalan sampai hari ini; status `Hadir`, `Terlambat`, `Tidak hadir`, atau `Semua` |
 | `POST /api/mobile/v1/attendance/qr` | multipart `schedule_id`, `d`, `w`, `c`, dan 2–3 file `image`; QR harus aktif untuk jadwal/perangkat tersebut |
 | `POST /api/mobile/v1/attendance/face` | multipart `schedule_id` dan 2–3 file `image`; identitas wajah harus cocok dengan mahasiswa yang login |
+| `POST /api/mobile/v1/attendance/face/verify` | JSON `{"token":"..."}`; menebus QR verifikasi kandidat dengan sesi mahasiswa aktif |
 
 Check-in QR tetap menjalankan verifikasi wajah yang sama dengan alur QR web;
 klien tidak dapat mengirim NIM mahasiswa lain. Mode face/AR hanya memverifikasi
@@ -456,6 +467,50 @@ jadwal akademik.
 Untuk mengakses API dari WebView Capacitor, origin default sudah mencakup
 `capacitor://localhost` dan localhost. Tambahkan origin dev/produksi yang
 spesifik ke `MOBILE_ALLOWED_ORIGINS`; jangan gunakan wildcard.
+
+### Alur scan asinkron
+
+Go menyediakan sisi web service dari proposal [`methics-face/docs/scan-flow.md`](methics-face/docs/scan-flow.md); source methics-face dan firmware tidak diubah di repo ini. Alur sinkron `POST /api/v1/scans` tetap tersedia sampai layanan Face dan firmware eksternal siap memakai alur baru.
+
+1. methics-face mengirim `POST /api/v1/face-results` dengan `Authorization: Bearer <FACE_SERVICE_TOKEN>`. Token ini sama dengan yang dipakai Go untuk memanggil methics-face; jangan kirim ke perangkat atau aplikasi.
+2. Payload memuat `scan_id` UUID, `device_id`, `captured_at` RFC 3339, `status` (`match`, `twin`, `ambiguous`, `no_match`), `nim`, `candidates`, `similarity`, `model_id`, dan `frames_used`. Go menolak hasil lebih dari 24 jam atau timestamp lebih dari 5 menit di masa depan. Hasil disimpan idempoten berdasarkan `scan_id`; pengiriman ulang setelah diterima mendapat `409`.
+3. Perangkat memanggil `GET /api/v1/scans/{scan_id}` dengan bearer `DEVICE_TOKEN`, `X-Device-Id`, `X-Device-Timestamp`, dan `X-Device-Signature`. String HMAC-nya adalah `timestamp + "\nGET\n/api/v1/scans/{scan_id}\n" + device_id`, ditandatangani dengan `DEVICE_TOKEN`; timestamp berlaku ±2 menit. Go hanya mengembalikan hasil milik perangkat itu; polling pertama membuat status `pending`.
+4. Go menentukan jadwal dari perangkat dan `captured_at`, mengecek kelas mahasiswa, status hadir/terlambat, dan duplikasi kehadiran. `twin`/`ambiguous` menghasilkan QR `methics://verify?token=...` yang berlaku 60 detik.
+5. Mahasiswa yang sudah login mengirim token itu ke `POST /api/mobile/v1/attendance/face/verify`. Hanya NIM kandidat dari kelas/jadwal tersebut yang dapat menebusnya, satu kali; hasilnya kembali tersedia pada endpoint polling scan.
+
+Contoh payload callback:
+
+```json
+{
+  "scan_id": "4f0c9a1e-7b2d-4c55-9d1e-2a8f3b6c7d90",
+  "device_id": "ESP32-CAM-A1",
+  "captured_at": "2026-12-05T08:01:02Z",
+  "status": "twin",
+  "nim": "241011001",
+  "similarity": 0.74,
+  "candidates": [
+    {"nim": "241011001", "similarity": 0.74},
+    {"nim": "241011002", "similarity": 0.72}
+  ],
+  "needs_secondary_verification": true,
+  "model_id": "face_recognition/arcface_r50_fp16.onnx",
+  "frames_used": 3
+}
+```
+
+Callback sukses mengembalikan `204`; `400` berarti payload/waktu tidak valid,
+`401` token salah, `409` callback duplikat, `422` perangkat tidak terdaftar,
+dan `5xx` dapat dicoba ulang. Nilai `status: "match"` harus menyertakan NIM
+valid tanpa kandidat; `twin` harus menyertakan NIM yang ada di daftar kandidat;
+`ambiguous` dan `no_match` memakai `nim: null`. Perangkat mendapat `200` dari
+polling, misalnya `{"state":"pending"}`,
+`{"state":"hadir","name":"Budi Santoso","nim":"241011001"}`, atau
+`{"state":"perlu_qr","qr":"methics://verify?token=...","expires_at":"..."}`.
+Endpoint penebusan QR menerima `{"token":"..."}` dengan bearer sesi mahasiswa;
+`403` berarti mahasiswa bukan kandidat, `409` token sudah dipakai, dan `410`
+token kedaluwarsa.
+
+Status polling antara lain `pending`, `hadir`, `terlambat`, `perlu_qr`, `qr_kedaluwarsa`, `tidak_dikenali`, `sudah_absen`, `bukan_jadwal`, dan `bukan_peserta_kelas`. `GET` polling mengikat hasil ke header `X-Device-Id`; `DEVICE_TOKEN` tetap global dan per-device secret masih perlu disepakati untuk hardening lanjutan.
 
 ## Panduan Hardening MongoDB Menuju Production
 
@@ -545,7 +600,7 @@ dibatasi. Terapkan langkah-langkah hardening berikut sebelum layanan digunakan:
 | Perubahan `.env` tidak berpengaruh | pastikan binary direstart dan `.env` berada di working directory; nilai di `.env` menimpa environment proses |
 | Login gagal setelah `BOOTSTRAP_ADMIN_PASSWORD` diubah | bootstrap hanya membuat administrator jika belum ada; lakukan rotasi kredensial akun aktif melalui prosedur operator database yang disetujui |
 | Mahasiswa contoh lama (`IK24001`–`IK24005`) masih tampil | sisa seed versi lama di MongoDB; seed tidak membuatnya lagi, jadi hapus sekali lewat tombol hapus di halaman Mahasiswa |
-| `NIM harus 9 digit angka` | NIM wajib 9 digit angka, mis. `241011001` |
+| `NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip` | Format NIM tidak cocok dengan kontrak methics-face |
 | Face Recognition Service gagal start | ikuti troubleshooting dan periksa log dari deployment pada [repository layanan](https://git.algorithmics.web.id/hutao/methics-face); pastikan `FACE_SERVICE_TOKEN` minimal 32 karakter, jaringan model tersedia, dan `FACE_SERVICE_URL` Go benar |
 
 ## Lisensi
@@ -692,6 +747,9 @@ sedangkan kontrak Go-nya dijelaskan di [integrasi Face Recognition Service](#int
 | Halaman | `GET /profil` | session staf | HTML |
 | Fragment | `GET\|POST /partials/profil`, `POST /partials/profil/password`, `POST\|DELETE /partials/profil/photo` | session staf + CSRF (hanya akun sendiri) | HTML |
 | Perangkat | `POST /api/v1/scans` | bearer `DEVICE_TOKEN` + HMAC + timestamp | JSON |
+| methics-face | `POST /api/v1/face-results` | bearer `FACE_SERVICE_TOKEN` | 204 |
+| Perangkat | `GET /api/v1/scans/{scan_id}` | bearer `DEVICE_TOKEN` + HMAC + timestamp + `X-Device-Id` | JSON |
+| Aplikasi mobile | `POST /api/mobile/v1/attendance/face/verify` | bearer sesi mahasiswa | JSON |
 | Perangkat | `GET\|POST /api/v1/devices/ping` | bearer `DEVICE_TOKEN` | JSON |
 | Absen QR | `GET /absen?d=&w=&c=` | kode QR (HMAC `DEVICE_TOKEN`, ±2 menit) | HTML |
 | Absen QR | `POST /absen` | kode QR + CSRF + batas per IP & per NIM | JSON ([Absen QR](#absen-qr)) |
@@ -742,7 +800,7 @@ Semua error dari `/api/v1/*` berbentuk:
 | 403 | `forbidden` | role tidak diizinkan (mis. dosen memanggil `POST /api/v1/students`) |
 | 400 | `invalid_json` | body JSON rusak / > 1 MiB |
 | 400 | `missing_fields` | field wajib kosong |
-| 400 | `invalid_nim` | NIM bukan 9 digit angka (format `241011001`) |
+| 400 | `invalid_nim` | NIM tidak cocok dengan format methics-face (`^[A-Za-z0-9._-]{1,20}$`) |
 | 400 | `invalid_class`, `unknown_class` | kelas tidak ada |
 | 409 | `student_exists` | NIM sudah terdaftar |
 | 404 | `student_not_found` | NIM tidak ditemukan (enrollment / hapus) |
@@ -900,7 +958,9 @@ NIM:
 }
 ```
 
-`nim` wajib **9 digit angka** (mis. `241011001`); `classId` di-uppercase. Respons `201`:
+`nim` mengikuti format methics-face, 1–20 karakter dari huruf, angka, titik,
+garis bawah, atau strip (mis. `D121211001`); disimpan uppercase. `classId`
+di-uppercase. Respons `201`:
 
 ```json
 {
@@ -1966,7 +2026,7 @@ Ringkas — detail field, index, dan operasi ada di [panduan database](#database
 
 ```text
 classes        {_id: "IK24-A", name}
-students       {_id: "student-241011001", nim (unik, 9 digit), name, email, class_id}
+students       {_id: "student-241011001", nim (unik, 1-20 karakter), name, email, class_id}
 class_students {class_id, student_id}              (unik gabungan; belum dibaca query)
 users          {_id, username (unik), display_name, role, password_hash,
                 active, class_ids: [...], created_at}
@@ -2077,11 +2137,10 @@ dipakai di `$regex`.
     sebanding dengan model baru; foto dari integrasi enrollment alternatif
     dapat membantu enrollment ulang. UI video hanya menyimpan satu preview,
     jadi administrator perlu merekam video baru.
-15. **NIM wajib 9 digit angka** (`api.ValidNIM`, mis. `241011001`). Validasi
+15. **NIM mengikuti methics-face** (`^[A-Za-z0-9._-]{1,20}$`). Validasi
     ada di `CreateStudent`, jadi endpoint JSON dan form htmx memakai aturan
     yang sama; pola `pattern` di `mahasiswa_form.html` hanya bantuan browser.
-    Mahasiswa contoh `IK24…` dari seed lama tidak lolos aturan ini dan tidak
-    dibuat ulang lagi.
+    Backend menyimpan dan membandingkan NIM dalam uppercase.
 16. **`hx-include` pada `DELETE` dikirim sebagai query string**, jadi handler
     membaca filter dengan `r.FormValue` (bukan `r.PostFormValue`).
 
@@ -2146,7 +2205,7 @@ mencegah seed menghidupkan kembali kelas awal pada startup berikutnya.
 | Field | Tipe | Keterangan |
 | --- | --- | --- |
 | `_id` | string | `student-<nim>`, mis. `student-241011001` |
-| `nim` | string | **9 digit angka** (mis. `241011001`), **unik** |
+| `nim` | string | **1–20 karakter** (`^[A-Za-z0-9._-]{1,20}$`), **unik** |
 | `name` | string | nama lengkap |
 | `email` | string | saat ini selalu `""` |
 | `class_id` | string | kelas utama → `classes._id` |
@@ -2283,7 +2342,7 @@ data itu akan salah masuk/keluar dari rentang "hari ini".
 | Jenis | Data |
 | --- | --- |
 | Kelas | `IK24-A` Ilmu Komputer A, `IK24-B` Ilmu Komputer B, `IK24-C` Ilmu Komputer C |
-| Mahasiswa | **tidak ada** — didaftarkan manual (NIM 9 digit, mis. `241011001`) |
+| Mahasiswa | **tidak ada** — didaftarkan manual (NIM mengikuti pola methics-face) |
 | Perangkat | `ESP32-GED-A1` ESP32 Gedung A, `ESP32-GED-B1` ESP32 Gedung B, `ESP32-QR-A1` Layar QR Gedung A |
 | Akun staf | **tidak ada** — dibuat dari `BOOTSTRAP_*` (lihat `panduan utama`) |
 | Template wajah / scan | **tidak ada** |
@@ -2867,6 +2926,20 @@ diekspos ke browser atau firmware.
 Klien Go ada di `internal/api/face.go`. Foto audit opsional tetap disimpan di
 Garage (S3); MongoDB hanya menyimpan kunci foto tersebut di `face_images`, bukan
 embedding atau status enrollment.
+
+**Kontrak scan yang aktif:** ESP32 mengirim scan ke Go `POST /api/v1/scans`;
+Go memanggil methics-face `/identify` dan menyimpan keputusan di MongoDB.
+Mobile dan IoT tidak memanggil methics-face langsung. Go kini menyediakan
+callback `/api/v1/face-results`, polling `/api/v1/scans/{scan_id}`, dan
+penebusan QR kandidat sesuai draf [scan-flow.md](methics-face/docs/scan-flow.md).
+Alur baru belum aktif end-to-end: methics-face perlu menyediakan `/scans` dan
+mengirim callback, sedangkan firmware perlu mengirim scan ke Face lalu
+melakukan polling dengan HMAC yang didokumentasikan di [alur scan asinkron](#alur-scan-asinkron).
+
+NIM mengikuti kontrak methics-face: **1–20 karakter** dari huruf, angka,
+titik, garis bawah, atau strip (`^[A-Za-z0-9._-]{1,20}$`). Web, Go, dan mobile
+menormalkan input ke uppercase sebelum menyimpannya atau mengirimkannya ke
+methics-face; contoh `241011001` tetap valid, begitu juga `D121211001`.
 
 #### 2. Endpoint methics-face yang dipakai Go
 

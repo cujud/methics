@@ -245,7 +245,7 @@ func (s *Server) QRCheckInForSchedule(ctx context.Context, session QRSession, ni
 }
 
 func (s *Server) qrCheckIn(ctx context.Context, session QRSession, nim, scheduleID string, frames [][]byte) (QRResult, error) {
-	nim = strings.TrimSpace(nim)
+	nim = normalizeNIM(nim)
 	if !ValidNIM(nim) {
 		return QRResult{}, ErrInvalidNIM
 	}

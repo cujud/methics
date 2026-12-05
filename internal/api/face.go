@@ -227,6 +227,13 @@ func (s *Server) identifyFace(ctx context.Context, image []byte, filename string
 			return identifyResponse{}, fmt.Errorf("%w: /identify returned an invalid candidate NIM", ErrFaceService)
 		}
 	}
+	if result.NIM != nil {
+		nim := normalizeNIM(*result.NIM)
+		result.NIM = &nim
+	}
+	for i := range result.Candidates {
+		result.Candidates[i].NIM = normalizeNIM(result.Candidates[i].NIM)
+	}
 	return result, nil
 }
 

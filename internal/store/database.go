@@ -163,6 +163,14 @@ func (db *Database) migrate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("index scan_events student schedule: %w", err)
 	}
+	_, err = db.Collection("scan_events").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "attendance_key", Value: 1}}, Options: options.Index().SetUnique(true).SetSparse(true)},
+		{Keys: bson.D{{Key: "pending_expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
+		{Keys: bson.D{{Key: "student_id", Value: 1}, {Key: "schedule_id", Value: 1}, {Key: "attendance_date", Value: 1}, {Key: "status", Value: 1}}},
+	})
+	if err != nil {
+		return fmt.Errorf("index scan_events async attendance: %w", err)
+	}
 
 	return nil
 }

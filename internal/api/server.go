@@ -133,6 +133,8 @@ func (s *Server) DeviceHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/devices/ping", s.devicePing)
 	mux.HandleFunc("POST /api/v1/devices/ping", s.devicePing)
 	mux.HandleFunc("POST /api/v1/scans", s.receiveScan)
+	mux.HandleFunc("POST /api/v1/face-results", s.receiveFaceResult)
+	mux.HandleFunc("GET /api/v1/scans/{scan_id}", s.getAsyncScan)
 	return mux
 }
 
@@ -719,18 +721,21 @@ func (s *Server) RosterForDisplay(ctx context.Context, role string, classes []st
 	return s.dashboardAttendanceWithEnrollment(ctx, principal{role: role, classes: classes}, true)
 }
 
-// nimPattern: NIM berupa 9 digit angka, mis. 241011001 (2 digit angkatan +
-// 4 digit kode prodi + 3 digit nomor urut).
-var nimPattern = regexp.MustCompile(`^[0-9]{9}$`)
+// nimPattern follows the methics-face API contract for NIM identifiers.
+var nimPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,20}$`)
 
-// ValidNIM melaporkan apakah nim sesuai format 9 digit angka.
+// ValidNIM melaporkan apakah NIM memakai karakter dan panjang yang didukung methics-face.
 func ValidNIM(nim string) bool { return nimPattern.MatchString(nim) }
+
+func normalizeNIM(nim string) string {
+	return strings.ToUpper(strings.TrimSpace(nim))
+}
 
 // CreateStudent memvalidasi dan menyimpan mahasiswa baru. Dipakai endpoint JSON
 // dan fragment htmx agar aturan validasi tetap satu sumber.
 func (s *Server) CreateStudent(ctx context.Context, name, nim, classID, mobilePassword string) (string, error) {
 	name = strings.TrimSpace(name)
-	nim = strings.TrimSpace(strings.ToUpper(nim))
+	nim = normalizeNIM(nim)
 	classID = strings.TrimSpace(strings.ToUpper(classID))
 	if name == "" || nim == "" || classID == "" {
 		return "", ErrMissingFields
@@ -1285,7 +1290,7 @@ func (s *Server) createStudent(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrMissingFields):
 			writeError(w, http.StatusBadRequest, "missing_fields", "name, nim, dan classId wajib diisi.")
 		case errors.Is(err, ErrInvalidNIM):
-			writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 9 digit angka, mis. 241011001.")
+			writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip.")
 		case errors.Is(err, ErrStudentExists):
 			writeError(w, http.StatusConflict, "student_exists", "NIM sudah terdaftar atau data tidak valid.")
 		case errors.Is(err, ErrInvalidClass):
@@ -1358,7 +1363,7 @@ func EnrollErrorMessage(err error, detail map[string]any) string {
 	case errors.Is(err, ErrStudentNotFound):
 		return "Mahasiswa tidak ditemukan."
 	case errors.Is(err, ErrInvalidNIM):
-		return "NIM harus 9 digit angka."
+		return "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip."
 	case errors.Is(err, ErrInvalidTwinConfirm):
 		return "NIM kembaran tidak valid atau sama dengan NIM mahasiswa ini."
 	case errors.Is(err, ErrTooManyPhotos):

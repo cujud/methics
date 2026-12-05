@@ -40,6 +40,7 @@ func (s *Server) MobileHandler() http.Handler {
 	protected.HandleFunc("GET /api/mobile/v1/attendance", s.mobileAttendance)
 	protected.HandleFunc("POST /api/mobile/v1/attendance/qr", s.mobileQRCheckIn)
 	protected.HandleFunc("POST /api/mobile/v1/attendance/face", s.mobileFaceCheckIn)
+	protected.HandleFunc("POST /api/mobile/v1/attendance/face/verify", s.mobileFaceVerification)
 	mux.Handle("/api/mobile/v1/", security.RequireMobileSession(s.db)(protected))
 	return mux
 }
@@ -53,11 +54,12 @@ func (s *Server) mobileLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Kirim NIM dan kata sandi dalam JSON.")
 		return
 	}
-	if !ValidNIM(strings.TrimSpace(input.NIM)) || input.Password == "" {
+	nim := normalizeNIM(input.NIM)
+	if !ValidNIM(nim) || input.Password == "" {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "NIM atau kata sandi tidak valid.")
 		return
 	}
-	student, err := s.db.AuthenticateStudent(r.Context(), input.NIM, input.Password)
+	student, err := s.db.AuthenticateStudent(r.Context(), nim, input.Password)
 	if errors.Is(err, store.ErrInvalidCredentials) {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "NIM atau kata sandi tidak valid.")
 		return
@@ -95,9 +97,9 @@ func (s *Server) setStudentMobilePassword(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusForbidden, "forbidden", "Hanya administrator yang dapat mengatur akun mobile.")
 		return
 	}
-	nim := strings.TrimSpace(r.PathValue("nim"))
+	nim := normalizeNIM(r.PathValue("nim"))
 	if !ValidNIM(nim) {
-		writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 9 digit angka.")
+		writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip.")
 		return
 	}
 	var input struct {
@@ -135,9 +137,9 @@ func (s *Server) disableStudentMobileAccount(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusForbidden, "forbidden", "Hanya administrator yang dapat menonaktifkan akun mobile.")
 		return
 	}
-	nim := strings.TrimSpace(r.PathValue("nim"))
+	nim := normalizeNIM(r.PathValue("nim"))
 	if !ValidNIM(nim) {
-		writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 9 digit angka.")
+		writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip.")
 		return
 	}
 	if err := s.db.DisableStudentMobileAccount(r.Context(), nim); err != nil {
@@ -609,6 +611,10 @@ func (s *Server) mobileAttendance(w http.ResponseWriter, r *http.Request) {
 			eventByKey[key] = event
 		}
 	}
+	scheduleByID := make(map[string]CourseSchedule, len(schedules))
+	for _, schedule := range schedules {
+		scheduleByID[schedule.ID] = schedule
+	}
 	filtered := make([]attendanceItem, 0, len(items))
 	statusFilter := normalizeAttendanceFilter(r.URL.Query().Get("status"))
 	if r.URL.Query().Get("status") != "" && statusFilter == "" {
@@ -618,15 +624,17 @@ func (s *Server) mobileAttendance(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		date := fmt.Sprint(item["date"])
 		scheduleID := fmt.Sprint(item["scheduleId"])
+		schedule := scheduleByID[scheduleID]
 		status := fmt.Sprint(item["status"])
 		if statusFilter != "" && status != statusFilter {
 			continue
 		}
 		entry := attendanceItem{
-			Date: date, ScheduleID: scheduleID,
+			Date: date, ScheduleID: scheduleID, ClassID: schedule.ClassID,
 			CourseCode: fmt.Sprint(item["courseCode"]), CourseName: fmt.Sprint(item["courseName"]),
 			Room: fmt.Sprint(item["room"]), Lecturer: fmt.Sprint(item["lecturer"]),
-			StartTime: fmt.Sprint(item["startTime"]), EndTime: fmt.Sprint(item["endTime"]), Status: status,
+			DayOfWeek: schedule.DayOfWeek, StartTime: fmt.Sprint(item["startTime"]),
+			EndTime: fmt.Sprint(item["endTime"]), Status: status, DeviceID: schedule.DeviceID,
 		}
 		if event, ok := eventByKey[scheduleID+":"+date]; ok {
 			entry.ScannedAt, entry.Source, entry.ReviewReason = event.ScannedAt, event.Source, event.ReviewReason
@@ -655,11 +663,14 @@ type attendanceItem struct {
 	ScheduleID   string `json:"scheduleId"`
 	CourseCode   string `json:"courseCode"`
 	CourseName   string `json:"courseName"`
+	ClassID      string `json:"classId"`
 	Room         string `json:"room"`
 	Lecturer     string `json:"lecturer"`
+	DayOfWeek    int    `json:"dayOfWeek"`
 	StartTime    string `json:"startTime"`
 	EndTime      string `json:"endTime"`
 	Status       string `json:"status"`
+	DeviceID     string `json:"deviceId"`
 	ScannedAt    string `json:"scannedAt,omitempty"`
 	Source       string `json:"source,omitempty"`
 	ReviewReason string `json:"reviewReason,omitempty"`
@@ -778,9 +789,11 @@ func (s *Server) attendanceEvents(ctx context.Context, studentID string, schedul
 			status = "Tidak hadir"
 		}
 		result = append(result, attendanceItem{
-			Date: date, ScheduleID: schedule.ID, CourseCode: schedule.CourseCode,
+			Date: date, ScheduleID: schedule.ID, ClassID: schedule.ClassID,
+			CourseCode: schedule.CourseCode,
 			CourseName: schedule.Name, Room: schedule.Room, Lecturer: schedule.Lecturer,
-			StartTime: schedule.StartTime, EndTime: schedule.EndTime, Status: status,
+			DayOfWeek: schedule.DayOfWeek, StartTime: schedule.StartTime,
+			EndTime: schedule.EndTime, Status: status, DeviceID: schedule.DeviceID,
 			ScannedAt: doc.ScannedAt, Source: doc.Source, ReviewReason: doc.ReviewReason,
 		})
 	}

@@ -118,6 +118,8 @@ func main() {
 	router.HandleFunc("GET /eggs", web.Eggs)
 	router.Handle("/api/mobile/v1/", security.MobileCORS(config.MobileAllowedOrigins)(apiServer.MobileHandler()))
 	router.Handle("POST /api/v1/scans", deviceAPI)
+	router.Handle("GET /api/v1/scans/{scan_id}", deviceAPI)
+	router.Handle("POST /api/v1/face-results", deviceAPI)
 	router.Handle("GET /api/v1/health", deviceAPI)
 	router.Handle("GET /api/v1/devices/ping", deviceAPI)
 	router.Handle("POST /api/v1/devices/ping", deviceAPI)

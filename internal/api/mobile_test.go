@@ -1,11 +1,36 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
 )
+
+func TestAttendanceItemIncludesMobileScheduleFields(t *testing.T) {
+	payload, err := json.Marshal(attendanceItem{
+		Date: "2026-12-05", ScheduleID: "schedule-1", CourseCode: "IF301",
+		CourseName: "Pemrograman Web", ClassID: "IK24-A", Room: "Lab 1",
+		Lecturer: "Dosen", DayOfWeek: 6, StartTime: "08:00", EndTime: "09:40",
+		Status: "Hadir", DeviceID: "ESP32-QR-A1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var item map[string]any
+	if err := json.Unmarshal(payload, &item); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		"date", "scheduleId", "courseCode", "courseName", "classId", "room",
+		"lecturer", "dayOfWeek", "startTime", "endTime", "status", "deviceId",
+	} {
+		if _, ok := item[field]; !ok {
+			t.Errorf("attendance response missing mobile schedule field %q", field)
+		}
+	}
+}
 
 func TestInAttendanceWindowBoundaries(t *testing.T) {
 	schedule := CourseSchedule{StartTime: "10:00", EndTime: "11:00"}

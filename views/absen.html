@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f7f8f6">
   <meta name="robots" content="noindex">
   <title>Absen QR | Institut Teknologi Bacharuddin Jusuf Habibie</title>
-  <link rel="icon" type="image/png" href="https://proxy-assets.etherthink.xyz/algorithmics/anthropic-dark.png">
+  <link rel="icon" type="image/png" href="https://proxy-assets.etherthink.xyz/algorithmics/algorithmics-dark.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -39,7 +39,7 @@
         <input type="hidden" name="w" value="{{.Window}}">
         <input type="hidden" name="c" value="{{.Code}}">
         <label class="field">NIM
-          <input id="absenNim" name="nim" required inputmode="numeric" pattern="[0-9]{9}" maxlength="9" autocomplete="off" placeholder="9 digit, mis. 241011001">
+          <input id="absenNim" name="nim" required inputmode="text" pattern="[A-Za-z0-9._-]{1,20}" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="mis. D121211001">
         </label>
 
         <div id="absenCamera" class="absen-camera">

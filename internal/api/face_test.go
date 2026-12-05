@@ -210,7 +210,7 @@ func TestLegacyInvalidNIMDoesNotCallFaceService(t *testing.T) {
 	})
 	defer closeServer()
 
-	statuses, err := server.faceEnrollmentStatuses(context.Background(), []string{"IK24001"})
+	statuses, err := server.faceEnrollmentStatuses(context.Background(), []string{"IK24/001"})
 	if err != nil || len(statuses) != 0 || called {
 		t.Fatalf("statuses=%v err=%v serviceCalled=%t; want empty, nil, false", statuses, err, called)
 	}
