@@ -34,6 +34,9 @@ func (s *Server) MobileHandler() http.Handler {
 
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /api/mobile/v1/me", s.mobileMe)
+	protected.HandleFunc("GET /api/mobile/v1/me/photo", s.mobileProfilePhoto)
+	protected.HandleFunc("POST /api/mobile/v1/me/photo", s.uploadMobileProfilePhoto)
+	protected.HandleFunc("DELETE /api/mobile/v1/me/photo", s.deleteMobileProfilePhoto)
 	protected.HandleFunc("POST /api/mobile/v1/auth/logout", s.mobileLogout)
 	protected.HandleFunc("GET /api/mobile/v1/home", s.mobileHome)
 	protected.HandleFunc("GET /api/mobile/v1/schedule", s.mobileSchedule)
@@ -172,10 +175,15 @@ func (s *Server) mobileMe(w http.ResponseWriter, r *http.Request) {
 	if class.Name == "" {
 		class.Name = student.ClassID
 	}
+	photoKey, err := s.db.StudentProfilePhotoKey(r.Context(), student.StudentID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "database_error", "Profil mahasiswa tidak dapat dimuat.")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": student.StudentID, "nim": student.NIM, "name": student.Name,
 		"class":   map[string]string{"id": student.ClassID, "name": class.Name},
-		"program": class.Name,
+		"program": class.Name, "hasPhoto": photoKey != "",
 	})
 }
 

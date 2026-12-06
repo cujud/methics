@@ -34,8 +34,9 @@ var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
 func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) {
 	nim = strings.ToUpper(strings.TrimSpace(nim))
 	var student struct {
-		ID   string `bson:"_id"`
-		Name string `bson:"name"`
+		ID              string `bson:"_id"`
+		Name            string `bson:"name"`
+		ProfilePhotoKey string `bson:"profile_photo_key"`
 	}
 	if err := s.db.Collection("students").FindOne(ctx, bson.M{"nim": nim}).Decode(&student); err != nil {
 		return "", ErrStudentNotFound
@@ -57,6 +58,9 @@ func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) 
 	if s.db.Collection("face_images").FindOne(ctx, bson.M{"student_id": student.ID},
 		options.FindOne().SetProjection(bson.M{"image_key": 1, "image_keys": 1})).Decode(&template) == nil {
 		keys = append(keys, enrollmentKeys(template.ImageKey, template.ImageKeys)...)
+	}
+	if student.ProfilePhotoKey != "" {
+		keys = append(keys, student.ProfilePhotoKey)
 	}
 	cursor, err := s.db.Collection("scan_events").Find(ctx,
 		bson.M{"student_id": student.ID, "image_key": bson.M{"$exists": true, "$ne": ""}},

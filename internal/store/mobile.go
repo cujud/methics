@@ -13,6 +13,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -88,6 +89,34 @@ func (db *Database) DisableStudentMobileAccount(ctx context.Context, nim string)
 	}
 	_, err := db.Collection("mobile_sessions").DeleteMany(ctx, bson.M{"student_id": student.ID})
 	return err
+}
+
+func (db *Database) StudentProfilePhotoKey(ctx context.Context, studentID string) (string, error) {
+	var student struct {
+		PhotoKey string `bson:"profile_photo_key"`
+	}
+	err := db.Collection("students").FindOne(ctx, bson.M{"_id": studentID},
+		options.FindOne().SetProjection(bson.M{"profile_photo_key": 1})).Decode(&student)
+	if err != nil {
+		return "", err
+	}
+	return student.PhotoKey, nil
+}
+
+func (db *Database) SetStudentProfilePhotoKey(ctx context.Context, studentID, key string) (string, error) {
+	change := bson.M{"$set": bson.M{"profile_photo_key": key, "updated_at": time.Now().UTC()}}
+	if key == "" {
+		change = bson.M{"$unset": bson.M{"profile_photo_key": ""}, "$set": bson.M{"updated_at": time.Now().UTC()}}
+	}
+	var before struct {
+		PhotoKey string `bson:"profile_photo_key"`
+	}
+	err := db.Collection("students").FindOneAndUpdate(ctx, bson.M{"_id": studentID}, change,
+		options.FindOneAndUpdate().SetReturnDocument(options.Before).SetProjection(bson.M{"profile_photo_key": 1})).Decode(&before)
+	if err != nil {
+		return "", err
+	}
+	return before.PhotoKey, nil
 }
 
 func (db *Database) AuthenticateStudent(ctx context.Context, nim, password string) (StudentIdentity, error) {

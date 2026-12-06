@@ -161,7 +161,7 @@ dan disegarkan oleh htmx dari `/partials/*` (bukan SPA/JSON render).
 | `SCAN_MIN_MATCH_FRAMES` | `2` | jumlah hasil `/identify` berstatus `match` untuk NIM yang sama agar scan langsung Hadir (kecuali liveness perangkat lolos) |
 | `FACE_SERVICE_TOKEN` | — | **wajib**, ≥ 32 karakter, sama di Go dan methics-face; dipakai untuk endpoint yang memerlukan autentikasi (`/health` tidak memerlukan token) |
 | `FACE_SERVICE_BIND_ADDRESS` | `127.0.0.1` | opsional, untuk pengaturan binding deployment Face Recognition Service bila memakai variabel bersama; bukan konfigurasi yang dibaca aplikasi Go |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET` | kosong, `garage`, kosong | object storage S3 (Garage) untuk foto wajah; kosong = foto tidak disimpan |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET` | kosong, `garage`, kosong | object storage S3 (Garage) untuk foto wajah dan profil mahasiswa; kosong = foto tidak disimpan |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | kosong | kunci Garage khusus bucket (bukan kunci admin) |
 | `IMAGE_RETENTION_DAYS` | `30` | masa simpan foto scan berstatus `Hadir`; `0` = tanpa batas |
 | `IMAGE_REVIEW_RETENTION_DAYS` | `90` | masa simpan foto scan `Perlu ditinjau`/`Ditolak`; `0` = tanpa batas |
@@ -347,6 +347,14 @@ capture scan di bucket Garage privat; MongoDB hanya menyimpan kuncinya. Foto
 dipakai untuk peninjauan dan audit — pencocokan tetap memakai embedding.
 Preview enrollment bisa dibuka dari tombol **Lihat foto** di halaman Mahasiswa;
 foto scan dari kolom **Foto** di halaman Log.
+Foto profil mahasiswa mobile juga memakai bucket yang sama di prefix
+`student-profiles/`; MongoDB hanya menyimpan object key. Foto profil dapat
+diunggah, diganti, dan dihapus dari layar Profil mobile, dan hanya dapat
+diambil melalui endpoint Go dengan bearer session pemiliknya. Aplikasi mobile
+tidak menerima kredensial S3 dan tidak mengakses Garage langsung. Isi
+`S3_ENDPOINT` dengan endpoint **S3 API** yang dapat dijangkau backend Go; nama
+host `storage.algorithmics.web.id` hanya dapat dipakai bila host tersebut memang
+menyediakan API S3, bukan sekadar halaman web atau console.
 Foto scan dihapus otomatis setelah
 `IMAGE_RETENTION_DAYS`/`IMAGE_REVIEW_RETENTION_DAYS`. Bila Garage mati,
 absensi tetap berjalan tanpa foto.
@@ -382,6 +390,7 @@ Detail di [kontrak API](#kontrak-api). Ringkasan:
 - `GET /api/v1/images/{key...}` — foto enrollment/scan dari Garage (session staf; dosen hanya kelasnya)
 - `POST /api/mobile/v1/auth/login`, `POST /api/mobile/v1/auth/logout` — login NIM/password dan logout bearer token
 - `GET /api/mobile/v1/me`, `/home`, `/schedule`, `/attendance` — profil, beranda, jadwal, dan riwayat mahasiswa (Bearer)
+- `GET|POST|DELETE /api/mobile/v1/me/photo` — lihat, unggah/ganti, atau hapus foto profil sendiri (Bearer; JPEG/PNG maksimal 2 MB)
 - `POST /api/mobile/v1/attendance/qr`, `/attendance/face` — absensi terjadwal dengan QR + foto wajah, atau face check-in (Bearer)
 - `GET|POST|PUT|DELETE /api/v1/schedules` dan `GET|PUT /api/v1/academic/semester` — pengelolaan jadwal dan periode aktif oleh staf
 - `PUT|DELETE /api/v1/students/{nim}/mobile-account` — set/reset password atau nonaktifkan akun mobile (administrator)
@@ -448,7 +457,10 @@ Endpoint aplikasi:
 | --- | --- |
 | `POST /api/mobile/v1/auth/login` | JSON `{"nim":"...","password":"..."}`; merespons `accessToken`, `expiresAt`, dan identitas dasar |
 | `POST /api/mobile/v1/auth/logout` | mencabut token saat ini |
-| `GET /api/mobile/v1/me` | NIM, nama, program/kelas |
+| `GET /api/mobile/v1/me` | NIM, nama, program/kelas, dan `hasPhoto` |
+| `GET /api/mobile/v1/me/photo` | mengalirkan foto profil mahasiswa yang sedang login |
+| `POST /api/mobile/v1/me/photo` | multipart `photo` (JPEG/PNG, maksimal 2 MB); mengganti foto sebelumnya |
+| `DELETE /api/mobile/v1/me/photo` | menghapus foto profil mahasiswa yang sedang login |
 | `GET /api/mobile/v1/home` | status jadwal hari ini, kelas berikutnya, dan rekap semester |
 | `GET /api/mobile/v1/schedule?from=YYYY-MM-DD&to=YYYY-MM-DD` | jadwal berulang per tanggal; rentang maksimal 31 hari, default 7 hari |
 | `GET /api/mobile/v1/attendance?from=...&to=...&status=...` | riwayat terjadwal; default bulan berjalan sampai hari ini; status `Hadir`, `Terlambat`, `Tidak hadir`, atau `Semua` |
@@ -2209,6 +2221,7 @@ mencegah seed menghidupkan kembali kelas awal pada startup berikutnya.
 | `name` | string | nama lengkap |
 | `email` | string | saat ini selalu `""` |
 | `class_id` | string | kelas utama → `classes._id` |
+| `profile_photo_key` | string, opsional | kunci foto profil di bucket S3 (`student-profiles/…`); gambar tidak disimpan di MongoDB |
 
 `students.class_id` adalah **sumber kebenaran** keanggotaan kelas yang dipakai
 query (ringkasan kelas, roster, cek anggota kelas saat scan).
