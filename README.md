@@ -355,6 +355,9 @@ tidak menerima kredensial S3 dan tidak mengakses Garage langsung. Isi
 `S3_ENDPOINT` dengan endpoint **S3 API** yang dapat dijangkau backend Go; nama
 host `storage.algorithmics.web.id` hanya dapat dipakai bila host tersebut memang
 menyediakan API S3, bukan sekadar halaman web atau console.
+Roster mahasiswa pada halaman web memakai object key yang sama untuk
+menampilkan foto terbaru. Foto hanya dapat dibuka staf yang memiliki akses ke
+kelas mahasiswa tersebut (administrator dapat melihat semua kelas).
 Foto scan dihapus otomatis setelah
 `IMAGE_RETENTION_DAYS`/`IMAGE_REVIEW_RETENTION_DAYS`. Bila Garage mati,
 absensi tetap berjalan tanpa foto.

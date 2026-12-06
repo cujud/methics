@@ -25,7 +25,7 @@
       {{range .Rows}}
       <tr>
         <td>
-          <div class="employee"><span class="avatar">{{initials .StudentName}}</span><span><span
+          <div class="employee"><span class="avatar">{{if .StudentPhotoURL}}<img src="{{.StudentPhotoURL}}" alt="" loading="lazy">{{else}}{{initials .StudentName}}{{end}}</span><span><span
                 class="employee-name">{{.StudentName}}</span><span class="employee-mail">NIM
                 {{.StudentNIM}}</span></span></div>
         </td>

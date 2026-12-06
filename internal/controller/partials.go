@@ -302,6 +302,7 @@ func (p *Partials) laporan(w http.ResponseWriter, r *http.Request) {
 type mahasiswaRow struct {
 	StudentNIM          string
 	StudentName         string
+	StudentPhotoURL     string
 	ClassID             string
 	ClassName           string
 	FaceEnrollmentKnown bool
@@ -356,7 +357,8 @@ func (p *Partials) mahasiswaRoster(ctx context.Context, principal security.Princ
 		}
 		data.Rows = append(data.Rows, mahasiswaRow{
 			StudentNIM: entry.StudentNIM, StudentName: entry.StudentName,
-			ClassID: entry.ClassID, ClassName: entry.ClassName,
+			StudentPhotoURL: entry.StudentPhotoURL,
+			ClassID:         entry.ClassID, ClassName: entry.ClassName,
 			FaceEnrollmentKnown: entry.FaceEnrollmentKnown, FaceEnrolled: entry.FaceEnrolled, FaceImageURL: entry.FaceImageURL,
 			FaceImageURLs: entry.FaceImageURLs, FaceTemplates: entry.FaceTemplates, Status: entry.Status,
 		})

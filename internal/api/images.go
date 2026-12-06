@@ -219,6 +219,15 @@ func (s *Server) authorizeImage(ctx context.Context, user principal, key string)
 			return ErrImageNotFound
 		}
 		return nil
+	case strings.HasPrefix(key, "student-profiles/"):
+		var student struct {
+			ClassID string `bson:"class_id"`
+		}
+		if err := s.db.Collection("students").FindOne(ctx,
+			bson.M{"profile_photo_key": key}, options.FindOne().SetProjection(bson.M{"class_id": 1})).Decode(&student); err != nil {
+			return ErrImageNotFound
+		}
+		classID = student.ClassID
 	default:
 		return ErrImageNotFound
 	}

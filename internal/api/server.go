@@ -690,6 +690,7 @@ type RosterEntry struct {
 	StudentID           string
 	StudentNIM          string
 	StudentName         string
+	StudentPhotoURL     string
 	ClassID             string
 	ClassName           string
 	ScannedAt           *string
@@ -979,7 +980,7 @@ func rosterToMaps(entries []RosterEntry) []map[string]any {
 			scanTime = *entry.ScannedAt
 		}
 		result = append(result, map[string]any{
-			"student":             map[string]any{"id": entry.StudentID, "nim": entry.StudentNIM, "name": entry.StudentName},
+			"student":             map[string]any{"id": entry.StudentID, "nim": entry.StudentNIM, "name": entry.StudentName, "photoUrl": entry.StudentPhotoURL},
 			"class":               map[string]any{"id": entry.ClassID, "name": entry.ClassName},
 			"scannedAt":           scanTime,
 			"faceVerified":        entry.FaceVerified,
@@ -1060,10 +1061,11 @@ func (s *Server) dashboardAttendanceWithEnrollment(ctx context.Context, user pri
 	defer stCur.Close(ctx)
 
 	var students []struct {
-		ID      string `bson:"_id"`
-		NIM     string `bson:"nim"`
-		Name    string `bson:"name"`
-		ClassID string `bson:"class_id"`
+		ID              string `bson:"_id"`
+		NIM             string `bson:"nim"`
+		Name            string `bson:"name"`
+		ClassID         string `bson:"class_id"`
+		ProfilePhotoKey string `bson:"profile_photo_key"`
 	}
 	if err := stCur.All(ctx, &students); err != nil {
 		return nil, false, err
@@ -1160,6 +1162,7 @@ func (s *Server) dashboardAttendanceWithEnrollment(ctx context.Context, user pri
 			StudentID:           st.ID,
 			StudentNIM:          st.NIM,
 			StudentName:         st.Name,
+			StudentPhotoURL:     ImageURL(st.ProfilePhotoKey),
 			ClassID:             st.ClassID,
 			ClassName:           classesMap[st.ClassID],
 			FaceEnrollmentKnown: faceEnrollmentKnown,
