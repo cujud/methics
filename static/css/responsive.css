@@ -29,6 +29,10 @@
   .search { flex: 1; }
   .view-tools { width: 100%; flex-wrap: wrap; }
   .view-tools .search { flex: 1 1 180px; }
+  .logs-panel-header { align-items: stretch; flex-direction: column; }
+  .logs-panel-header .view-tools { justify-content: flex-start; }
+  .logs-panel-header .select-wrap { flex: 1 1 140px; }
+  .logs-panel-header .select-wrap select { width: 100%; }
   .student-summary { grid-template-columns: 1fr; gap: 8px; }
   .student-summary.wide { grid-template-columns: 1fr; }
   .class-create-form { width: 100%; flex-wrap: wrap; }

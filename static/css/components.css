@@ -120,9 +120,9 @@ dialog::backdrop { background: rgb(24 33 31 / 36%); }
 .profile form { margin: 0; }
 .select-wrap { position: relative; }
 .select-wrap select { appearance: none; height: 30px; border: 1px solid var(--line); border-radius: 6px; outline: none; background: white; padding: 0 27px 0 9px; color: #59645f; font-size: 11px; cursor: pointer; }
-.select-wrap i { position: absolute; top: 8px; right: 8px; width: 13px; height: 13px; color: #77817d; pointer-events: none; }
+.select-wrap i, .select-wrap svg { position: absolute; top: 8px; right: 8px; width: 13px; height: 13px; color: #77817d; pointer-events: none; }
 .search { position: relative; width: 207px; }
-.search i { position: absolute; top: 9px; left: 9px; width: 15px; height: 15px; color: #929b96; }
+.search i, .search svg { position: absolute; top: 9px; left: 9px; width: 15px; height: 15px; color: #929b96; }
 .search input { width: 100%; height: 34px; border: 1px solid var(--line); border-radius: 6px; outline: none; padding: 0 10px 0 31px; background: white; color: var(--ink); font-size: 11px; }
 .search input:focus, .select-wrap select:focus { border-color: #88ac98; box-shadow: 0 0 0 3px rgb(36 123 90 / 9%); }
 .filter-select { height: 34px !important; font-size: 11px !important; }

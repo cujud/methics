@@ -1,10 +1,10 @@
-// Entry point frontend.
-// Seluruh halaman sudah dirender server + htmx, jadi tidak ada lagi modul
-// per-halaman di sini; file ini hanya menyiapkan htmx dan perilaku global.
+// Entry point frontend; initialize page behavior after full loads and htmx swaps.
 import { refreshIcons, toast } from './lib/ui.js';
+import { initializeCourseSchedulePage } from './jadwal.js?v=20261207-schedule-reload';
 import './profile.js';
 
 refreshIcons();
+initializeCourseSchedulePage();
 
 let studentCreationRefreshPending = false;
 let studentDialogGeneration = 0;
@@ -471,8 +471,12 @@ if (htmx) {
     refreshIcons();
     syncActiveNavigation();
     document.body.dataset.page = document.querySelector('#main-content')?.dataset.page ?? document.body.dataset.page;
+    initializeCourseSchedulePage();
   });
-  document.body.addEventListener('htmx:historyRestore', syncActiveNavigation);
+  document.body.addEventListener('htmx:historyRestore', () => {
+    syncActiveNavigation();
+    initializeCourseSchedulePage();
+  });
 }
 
 // Event yang dipancarkan server lewat header HX-Trigger.

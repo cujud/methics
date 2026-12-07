@@ -27,6 +27,7 @@ h1 {
 }
 
 .course-schedule-panel { margin-bottom: 15px; }
+.logs-panel-header { align-items: center; padding-bottom: 15px; }
 .course-schedule-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 18px 14px; }
 .course-schedule-submit { display: flex; align-items: flex-end; }
 .course-schedule-status { padding: 0 18px 15px; }
@@ -82,7 +83,7 @@ h1 {
     color: var(--green);
 }
 
-.metric-icon i {
+.metric-icon i, .metric-icon svg {
     width: 16px;
     height: 16px;
 }
