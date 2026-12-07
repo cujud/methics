@@ -214,13 +214,11 @@ func (s *Server) QRCheckInForSchedule(ctx context.Context, session QRSession, ni
 	if scheduleID == "" {
 		return QRResult{}, ErrScheduleUnavailable
 	}
-	var schedule CourseSchedule
-	if err := s.db.Collection("schedules").FindOne(ctx, bson.M{
-		"_id": scheduleID, "active": true,
-	}).Decode(&schedule); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return QRResult{}, ErrScheduleUnavailable
-		}
+	now := time.Now().In(campusLocation)
+	schedule, err := s.courseOccurrence(ctx, scheduleID, now.Format("2006-01-02"), courseActor{
+		Role: "administrator",
+	})
+	if err != nil {
 		return QRResult{}, err
 	}
 	semester, err := currentSemester(ctx, s.db)
@@ -230,7 +228,6 @@ func (s *Server) QRCheckInForSchedule(ctx context.Context, session QRSession, ni
 	if schedule.Semester != semester || schedule.DeviceID == "" || schedule.DeviceID != session.DeviceID {
 		return QRResult{}, ErrScheduleUnavailable
 	}
-	now := time.Now().In(campusLocation)
 	inSemester, err := s.semesterContainsDate(ctx, now)
 	if err != nil {
 		return QRResult{}, err
@@ -266,10 +263,11 @@ func (s *Server) qrCheckIn(ctx context.Context, session QRSession, nim, schedule
 	}
 	var schedule CourseSchedule
 	if scheduleID != "" {
-		if err := s.db.Collection("schedules").FindOne(ctx, bson.M{"_id": scheduleID, "active": true}).Decode(&schedule); err != nil {
-			if errors.Is(err, mongo.ErrNoDocuments) {
-				return QRResult{}, ErrScheduleUnavailable
-			}
+		var err error
+		schedule, err = s.courseSchedule(ctx, scheduleID, courseActor{
+			Role: "student", StudentClassID: student.ClassID,
+		})
+		if err != nil {
 			return QRResult{}, err
 		}
 		if student.ClassID != schedule.ClassID {

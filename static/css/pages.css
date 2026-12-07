@@ -26,6 +26,23 @@ h1 {
     font-size: 13px;
 }
 
+.course-schedule-panel { margin-bottom: 15px; }
+.course-schedule-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 18px 14px; }
+.course-schedule-submit { display: flex; align-items: flex-end; }
+.course-schedule-status { padding: 0 18px 15px; }
+.schedule-reschedule summary { cursor: pointer; color: var(--green); font-weight: 600; }
+.schedule-reschedule-fields { display: grid; gap: 8px; min-width: 220px; padding: 10px 0; white-space: normal; }
+.schedule-actions { min-width: 240px; }
+.schedule-actions > .button { margin-top: 8px; }
+
+@media (max-width: 760px) {
+    .course-schedule-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 480px) {
+    .course-schedule-form { grid-template-columns: 1fr; }
+}
+
 .heading-actions {
     display: flex;
     gap: 8px;

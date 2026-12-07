@@ -16,6 +16,7 @@
     <a class="nav-link {{if eq .Active "mahasiswa"}}active{{end}}" href="/mahasiswa"><i
         data-lucide="graduation-cap"></i>Mahasiswa</a>
     <a class="nav-link {{if eq .Active "kelas"}}active{{end}}" href="/kelas"><i data-lucide="library-big"></i>Kelas</a>
+    {{if or (eq .Role "administrator") (eq .Role "dosen")}}<a class="nav-link {{if eq .Active "jadwal"}}active{{end}}" href="/jadwal"><i data-lucide="calendar-days"></i>Jadwal mata kuliah</a>{{end}}
     <a class="nav-link {{if eq .Active "laporan"}}active{{end}}" href="/laporan"><i
         data-lucide="chart-no-axes-column-increasing"></i>Laporan</a>
     <a class="nav-link {{if eq .Active "logs"}}active{{end}}" href="/logs"><i data-lucide="scan-face"></i>Log pemindaian</a>

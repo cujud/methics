@@ -359,33 +359,7 @@ func (s *Server) scheduleForDeviceAt(ctx context.Context, deviceID string, scann
 	if err != nil || !inSemester {
 		return CourseSchedule{}, false, err
 	}
-	weekday := (int(localTime.Weekday())+6)%7 + 1
-	cursor, err := s.db.Collection("schedules").Find(ctx, bson.M{
-		"device_id": deviceID, "semester": semester, "day_of_week": weekday, "active": true,
-	})
-	if err != nil {
-		return CourseSchedule{}, false, err
-	}
-	defer cursor.Close(ctx)
-	var schedules []CourseSchedule
-	if err := cursor.All(ctx, &schedules); err != nil {
-		return CourseSchedule{}, false, err
-	}
-	var matched *CourseSchedule
-	for i := range schedules {
-		if localTime.Before(scheduleStart(localTime, schedules[i]).Add(-10*time.Minute)) ||
-			localTime.After(scheduleEnd(localTime, schedules[i]).Add(15*time.Minute)) {
-			continue
-		}
-		if matched != nil {
-			return CourseSchedule{}, false, nil
-		}
-		matched = &schedules[i]
-	}
-	if matched == nil {
-		return CourseSchedule{}, false, nil
-	}
-	return *matched, true, nil
+	return s.resolveCourseSchedule(ctx, deviceID, "", semester, scannedAt.Format(time.RFC3339))
 }
 
 func (s *Server) attendanceExists(ctx context.Context, studentID, scheduleID, date string) (bool, error) {
@@ -610,16 +584,14 @@ func (s *Server) mobileFaceVerification(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var schedule CourseSchedule
-	if err := s.db.Collection("schedules").FindOne(ctx, bson.M{
-		"_id": event.ScheduleID, "class_id": event.ClassID, "device_id": event.DeviceID,
-	}).Decode(&schedule); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			writeError(w, http.StatusConflict, "schedule_unavailable", "Jadwal verifikasi tidak lagi tersedia.")
-			return
+	schedule, err := s.courseOccurrence(ctx, event.ScheduleID, event.AttendanceDate, courseActor{
+		Role: "student", StudentClassID: event.ClassID,
+	})
+	if err != nil || schedule.DeviceID != event.DeviceID {
+		if err != nil {
+			log.Printf("load QR verification schedule %s: %v", scanID, err)
 		}
-		log.Printf("load QR verification schedule %s: %v", scanID, err)
-		writeError(w, http.StatusInternalServerError, "database_error", "Verifikasi QR belum dapat diproses.")
+		writeError(w, http.StatusConflict, "schedule_unavailable", "Jadwal verifikasi tidak lagi tersedia.")
 		return
 	}
 	var registered struct {

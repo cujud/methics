@@ -8,3 +8,4 @@ __pycache__/
 secrets.h
 .vscode/
 methics-mobile/
+course-service/target/

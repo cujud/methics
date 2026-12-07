@@ -94,6 +94,36 @@ func TestApplyAttendanceStatusOverridesScheduledStatus(t *testing.T) {
 	}
 }
 
+func TestRescheduledOccurrenceMovesWithoutChangingRecurringSchedule(t *testing.T) {
+	schedule := CourseSchedule{
+		ID: "schedule-1", CourseCode: "SC", Name: "Sistem Cerdas",
+		ClassID: "IK24-A", DayOfWeek: 1, StartTime: "07:30", EndTime: "09:00",
+		Changes: []ScheduleChange{{
+			OriginalDate: "2026-12-07", NewDate: "2026-12-08", Reason: "Dosen berhalangan",
+		}},
+	}
+
+	originalDate, _ := time.ParseInLocation("2006-01-02", "2026-12-07", campusLocation)
+	if items := occurrencesForDate([]CourseSchedule{schedule}, originalDate); len(items) != 0 {
+		t.Fatalf("original occurrence count = %d, want 0", len(items))
+	}
+
+	rescheduledDate, _ := time.ParseInLocation("2006-01-02", "2026-12-08", campusLocation)
+	items := occurrencesForDate([]CourseSchedule{schedule}, rescheduledDate)
+	if len(items) != 1 {
+		t.Fatalf("rescheduled occurrence count = %d, want 1", len(items))
+	}
+	if items[0]["date"] != "2026-12-08" || items[0]["originalDate"] != "2026-12-07" ||
+		items[0]["dayOfWeek"] != 2 || items[0]["rescheduled"] != true {
+		t.Fatalf("rescheduled occurrence fields = %#v", items[0])
+	}
+
+	nextWeek, _ := time.ParseInLocation("2006-01-02", "2026-12-14", campusLocation)
+	if items := occurrencesForDate([]CourseSchedule{schedule}, nextWeek); len(items) != 1 {
+		t.Fatalf("next week's recurring occurrence count = %d, want 1", len(items))
+	}
+}
+
 func TestNormalizeAttendanceFilter(t *testing.T) {
 	tests := map[string]string{
 		"Semua": "", "hadir": "Hadir", "late": "Terlambat",

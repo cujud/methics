@@ -1,0 +1,65 @@
+{{define "content"}}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">Akademik</p>
+    <h1>Jadwal mata kuliah</h1>
+    <p class="page-subtitle">Atur jadwal rutin kelas dan tunda pertemuan tanpa mengubah jadwal minggu berikutnya.</p>
+  </div>
+</section>
+<section class="panel course-schedule-panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Semester aktif</h2>
+      <p class="panel-caption">Mobile hanya menampilkan jadwal yang nama semesternya cocok dan tanggalnya berada dalam rentang ini.</p>
+    </div>
+  </div>
+  {{if eq .Role "administrator"}}
+  <form id="activeSemesterForm" class="course-schedule-form">
+    <label class="field">Nama semester<input name="semester" id="activeSemesterName" maxlength="40" placeholder="Contoh: Ganjil 2026/2027" required></label>
+    <label class="field">Tanggal mulai<input name="startDate" id="activeSemesterStart" type="date" required></label>
+    <label class="field">Tanggal selesai<input name="endDate" id="activeSemesterEnd" type="date" required></label>
+    <div class="course-schedule-submit"><button class="button primary" type="submit"><i data-lucide="calendar-check"></i>Simpan semester aktif</button></div>
+  </form>
+  {{end}}
+  <p id="activeSemesterStatus" class="role-note course-schedule-status" role="status">Memuat semester aktif...</p>
+</section>
+<section class="panel course-schedule-panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Buat jadwal rutin</h2>
+      <p class="panel-caption">Mahasiswa terdaftar di kelas akan melihat mata kuliah yang dijadwalkan untuk kelasnya.</p>
+    </div>
+  </div>
+  <form id="courseScheduleForm" class="course-schedule-form">
+    <label class="field">Mata kuliah<select name="courseCode" id="courseCode" required><option value="">Memuat mata kuliah...</option></select></label>
+    <label class="field">Kelas<select name="classId" id="scheduleClassId" required><option value="">Memuat kelas...</option></select></label>
+    <label class="field">Hari<select name="dayOfWeek" required>
+      <option value="1">Senin</option><option value="2">Selasa</option><option value="3">Rabu</option>
+      <option value="4">Kamis</option><option value="5">Jumat</option><option value="6">Sabtu</option><option value="7">Minggu</option>
+    </select></label>
+    <label class="field">Mulai<input name="startTime" type="time" value="07:30" required></label>
+    <label class="field">Selesai<input name="endTime" type="time" value="09:00" required></label>
+    <label class="field">Ruang<input name="room" maxlength="120" placeholder="Contoh: Lab 1" required></label>
+    <label class="field">Semester<input name="semester" id="scheduleSemester" maxlength="40" placeholder="Contoh: Ganjil 2026/2027" required></label>
+    <label class="field">Perangkat QR<input name="deviceId" maxlength="64" placeholder="Opsional, contoh: ESP32-QR-A1"></label>
+    <label class="field lecturer-field">Nama dosen<input name="lecturer" id="scheduleLecturer" maxlength="120" required></label>
+    <div class="course-schedule-submit"><button class="button primary" type="submit"><i data-lucide="plus"></i>Simpan jadwal</button></div>
+  </form>
+  <p id="courseScheduleStatus" class="role-note course-schedule-status" role="status">Memuat data mata kuliah, kelas, dan jadwal...</p>
+</section>
+<section class="panel course-schedule-panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Jadwal aktif</h2>
+      <p class="panel-caption">Menunda satu pertemuan hanya mengubah tanggal pertemuan tersebut.</p>
+    </div>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Mata kuliah</th><th>Kelas</th><th>Jadwal rutin</th><th>Ruang / perangkat</th><th>Dosen</th><th>Aksi</th></tr></thead>
+      <tbody id="courseScheduleRows"><tr><td colspan="6">Memuat jadwal...</td></tr></tbody>
+    </table>
+  </div>
+</section>
+<script type="module" src="/static/js/jadwal.js"></script>
+{{end}}

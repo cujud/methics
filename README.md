@@ -158,6 +158,9 @@ dan disegarkan oleh htmx dari `/partials/*` (bukan SPA/JSON render).
 | `MONGODB_URI` | — | **wajib**; koneksi MongoDB produksi dengan autentikasi/TLS sesuai topologi |
 | `MONGODB_DATABASE` | `attendance` | nama database (dibuat otomatis saat pertama ditulisi) |
 | `FACE_SERVICE_URL` | `http://127.0.0.1:8000` | base URL methics-face (implementasi/deployment: [repository methics-face](https://git.algorithmics.web.id/hutao/methics-face)); API kontrak di [`methics-face/docs/web-service.md`](methics-face/docs/web-service.md) |
+| `COURSE_SERVICE_URL` | `http://127.0.0.1:8091` | URL privat service Rust untuk katalog dan jadwal mata kuliah |
+| `COURSE_SERVICE_ADDR` | `127.0.0.1:8091` | alamat bind service Rust |
+| `COURSE_SERVICE_TOKEN` | — | **wajib**, ≥ 32 karakter; harus sama pada Go dan service Rust |
 | `SCAN_MIN_MATCH_FRAMES` | `2` | jumlah hasil `/identify` berstatus `match` untuk NIM yang sama agar scan langsung Hadir (kecuali liveness perangkat lolos) |
 | `FACE_SERVICE_TOKEN` | — | **wajib**, ≥ 32 karakter, sama di Go dan methics-face; dipakai untuk endpoint yang memerlukan autentikasi (`/health` tidak memerlukan token) |
 | `FACE_SERVICE_BIND_ADDRESS` | `127.0.0.1` | opsional, untuk pengaturan binding deployment Face Recognition Service bila memakai variabel bersama; bukan konfigurasi yang dibaca aplikasi Go |
@@ -179,6 +182,12 @@ dalam 8 detik, atau belum ada administrator dan kredensial bootstrap tidak
 diisi. `BOOTSTRAP_RESET_PASSWORDS=true` tidak didukung. Hapus secret bootstrap
 setelah akun terbentuk. Templat lengkap ada di
 [.env.example](.env.example).
+
+Jalankan service Rust dari [course-service/](course-service/) bersama Go dan
+MongoDB; keduanya memakai database yang sama tetapi koleksi jadwal baru dimiliki
+Rust. Go tetap menjadi satu-satunya pintu masuk dashboard/mobile. Cara
+menjalankan, batas kepemilikan koleksi, dan kebijakan mata kuliah MVP dijelaskan
+di [panduan course-service](course-service/README.md).
 
 Ambang deteksi, pengenalan, dan pemilihan model diatur di methics-face.
 Go tidak menerima atau menyimpan embedding; pendaftaran dan identifikasi
@@ -396,6 +405,7 @@ Detail di [kontrak API](#kontrak-api). Ringkasan:
 - `GET|POST|DELETE /api/mobile/v1/me/photo` — lihat, unggah/ganti, atau hapus foto profil sendiri (Bearer; JPEG/PNG maksimal 2 MB)
 - `POST /api/mobile/v1/attendance/qr`, `/attendance/face` — absensi terjadwal dengan QR + foto wajah, atau face check-in (Bearer)
 - `GET|POST|PUT|DELETE /api/v1/schedules` dan `GET|PUT /api/v1/academic/semester` — pengelolaan jadwal dan periode aktif oleh staf
+- `GET /api/v1/courses`, `POST /api/v1/schedules/{id}/reschedule` — katalog mata kuliah dan penundaan satu pertemuan melalui service Rust privat
 - `PUT|DELETE /api/v1/students/{nim}/mobile-account` — set/reset password atau nonaktifkan akun mobile (administrator)
 
 HMAC dan timestamp melindungi integritas request dan membantu menolak replay;
@@ -420,7 +430,8 @@ mahasiswa yang sudah ada, admin menetapkan password satu per satu melalui
 `PUT /api/v1/students/{nim}/mobile-account`. Login mobile menggunakan NIM dan
 password; nama profil diambil dari data mahasiswa yang terdaftar.
 
-Sebelum aplikasi dipakai, administrator mengatur semester melalui
+Sebelum jadwal ditampilkan di mobile, administrator harus mengatur semester
+aktif melalui formulir **Semester aktif** pada halaman `/jadwal` atau endpoint
 `PUT /api/v1/academic/semester`:
 
 ```json
@@ -428,12 +439,13 @@ Sebelum aplikasi dipakai, administrator mengatur semester melalui
 ```
 
 Jadwal dibuat melalui `POST /api/v1/schedules` (administrator atau dosen untuk
-kelas yang ditugaskan). Contoh:
+kelas yang ditugaskan). Go meneruskan operasi katalog/jadwal ke service Rust.
+Katalog MVP menyediakan kode `SC` (Sistem Cerdas), `SE` (Software Engineer),
+dan `IOT` (Internet of Things). Contoh:
 
 ```json
 {
-  "courseCode":"IF301",
-  "name":"Pemrograman Web",
+  "courseCode":"SC",
   "classId":"IK24-A",
   "room":"Lab Komputer 2",
   "lecturer":"Nama Dosen",
@@ -451,8 +463,15 @@ diterima mulai 10 menit sebelum kelas hingga 15 menit setelah selesai, dan
 status berubah menjadi **Terlambat** setelah 15 menit dari waktu mulai.
 Pengelolaan jadwal tersedia melalui `GET /api/v1/schedules` (filter
 `semester`/`active`), `PUT /api/v1/schedules/{id}`, dan
-`DELETE /api/v1/schedules/{id}`. Jadwal aktif yang bertumpang-tindih untuk
-kelas, hari, dan semester yang sama ditolak.
+`DELETE /api/v1/schedules/{id}` (menonaktifkan jadwal). Dosen/admin dapat
+menunda satu pertemuan melalui `POST
+/api/v1/schedules/{id}/reschedule` dengan `originalDate`, `newDate`, dan
+`reason`; pola mingguan tetap. Jadwal aktif yang bertumpang-tindih untuk kelas,
+hari, dan semester yang sama ditolak. Mahasiswa sementara mengikuti semua
+mata kuliah yang dijadwalkan untuk kelasnya; pendaftaran mata kuliah individual
+belum dimodelkan. Agar jadwal muncul di mobile, `semester` pada setiap jadwal
+harus sama persis dengan nama semester aktif dan rentang tanggal semester harus
+mencakup tanggal jadwal.
 
 Endpoint aplikasi:
 

@@ -47,6 +47,9 @@ func main() {
 	if len(config.FaceServiceToken) < 32 {
 		log.Fatal("FACE_SERVICE_TOKEN wajib berisi minimal 32 karakter")
 	}
+	if len(config.CourseServiceToken) < 32 {
+		log.Fatal("COURSE_SERVICE_TOKEN wajib berisi minimal 32 karakter")
+	}
 
 	mongoURI := strings.TrimSpace(os.Getenv("MONGODB_URI"))
 	if mongoURI == "" {
@@ -89,6 +92,7 @@ func main() {
 	protected.Handle("GET /{$}", security.RequireSession(sessions, database, false)(http.HandlerFunc(web.Dashboard)))
 	protected.Handle("GET /mahasiswa", security.RequireSession(sessions, database, false)(http.HandlerFunc(web.Students)))
 	protected.Handle("GET /kelas", security.RequireSession(sessions, database, false)(http.HandlerFunc(web.Classes)))
+	protected.Handle("GET /jadwal", security.RequireSession(sessions, database, false)(http.HandlerFunc(web.Schedules)))
 	protected.Handle("GET /laporan", security.RequireSession(sessions, database, false)(http.HandlerFunc(web.Reports)))
 	protected.Handle("GET /logs", security.RequireSession(sessions, database, false)(http.HandlerFunc(web.Logs)))
 	protected.Handle("GET /profil", security.RequireSession(sessions, database, false)(http.HandlerFunc(web.Profile)))

@@ -21,7 +21,7 @@ type Web struct {
 // NewWeb mem-parse setiap halaman bersama layout dan partial sekali saat start;
 // perubahan template baru terlihat setelah restart.
 func NewWeb(server *api.Server, viewDir string) (*Web, error) {
-	pages := []string{"dashboard", "mahasiswa", "kelas", "laporan", "logs", "akses", "profil"}
+	pages := []string{"dashboard", "mahasiswa", "kelas", "jadwal", "laporan", "logs", "akses", "profil"}
 	views := make(map[string]*template.Template, len(pages))
 	layoutPath := filepath.Join(viewDir, "layouts", "base.html")
 	sidebarPath := filepath.Join(viewDir, "partials", "sidebar.html")
@@ -65,6 +65,10 @@ func (web *Web) Classes(w http.ResponseWriter, r *http.Request) {
 	web.render(w, r, "kelas")
 }
 
+func (web *Web) Schedules(w http.ResponseWriter, r *http.Request) {
+	web.render(w, r, "jadwal")
+}
+
 func (web *Web) Reports(w http.ResponseWriter, r *http.Request) {
 	web.render(w, r, "laporan")
 }
@@ -95,7 +99,8 @@ func (web *Web) render(w http.ResponseWriter, r *http.Request, pageName string) 
 		http.Error(w, "Autentikasi pengguna diperlukan.", http.StatusUnauthorized)
 		return
 	}
-	if pageName == "akses" && user.Role != "administrator" {
+	if (pageName == "akses" && user.Role != "administrator") ||
+		(pageName == "jadwal" && user.Role != "administrator" && user.Role != "dosen") {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}

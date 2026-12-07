@@ -30,6 +30,8 @@ type Config struct {
 	MobileAllowedOrigins []string
 	FaceServiceURL       string
 	FaceServiceToken     string
+	CourseServiceURL     string
+	CourseServiceToken   string
 	DeviceToken          string
 	// ScanMinMatchFrames: jumlah frame minimal yang cocok dengan mahasiswa
 	// yang sama agar scan langsung Hadir tanpa bukti liveness dari perangkat
@@ -45,10 +47,11 @@ type Config struct {
 }
 
 type Server struct {
-	db     *store.Database
-	config Config
-	client *http.Client
-	images ImageStore
+	db           *store.Database
+	config       Config
+	client       *http.Client
+	courseClient *http.Client
+	images       ImageStore
 	// qrAttempts membatasi percobaan absen QR per NIM (lihat qr.go).
 	qrAttempts qrLimiter
 }
@@ -95,9 +98,10 @@ func New(db *store.Database, config Config) *Server {
 		config.ScanMinMatchFrames = 2
 	}
 	return &Server{
-		db:     db,
-		config: config,
-		client: &http.Client{},
+		db:           db,
+		config:       config,
+		client:       &http.Client{},
+		courseClient: &http.Client{Timeout: 5 * time.Second},
 	}
 }
 
@@ -106,10 +110,12 @@ func (s *Server) StaffHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/dashboard", s.dashboard)
 	mux.HandleFunc("GET /api/v1/classes", s.classes)
 	mux.HandleFunc("GET /api/v1/reports", s.reports)
+	mux.HandleFunc("GET /api/v1/courses", s.courseList)
 	mux.HandleFunc("GET /api/v1/schedules", s.scheduleList)
 	mux.HandleFunc("POST /api/v1/schedules", s.createSchedule)
 	mux.HandleFunc("PUT /api/v1/schedules/{id}", s.updateSchedule)
 	mux.HandleFunc("DELETE /api/v1/schedules/{id}", s.deleteSchedule)
+	mux.HandleFunc("POST /api/v1/schedules/{id}/reschedule", s.rescheduleOccurrence)
 	mux.HandleFunc("GET /api/v1/academic/semester", s.getCurrentSemester)
 	mux.HandleFunc("PUT /api/v1/academic/semester", s.setCurrentSemester)
 	mux.HandleFunc("POST /api/v1/students", s.createStudent)
@@ -1575,6 +1581,8 @@ func ParseConfig() Config {
 		MobileAllowedOrigins: allowedOrigins,
 		FaceServiceURL:       env("FACE_SERVICE_URL", "http://127.0.0.1:8000"),
 		FaceServiceToken:     os.Getenv("FACE_SERVICE_TOKEN"),
+		CourseServiceURL:     env("COURSE_SERVICE_URL", "http://127.0.0.1:8091"),
+		CourseServiceToken:   os.Getenv("COURSE_SERVICE_TOKEN"),
 		DeviceToken:          os.Getenv("DEVICE_TOKEN"),
 		ScanMinMatchFrames:   int(envFloat("SCAN_MIN_MATCH_FRAMES", 2)),
 		ImageStorage: storage.Config{

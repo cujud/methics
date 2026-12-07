@@ -1,0 +1,262 @@
+import { refreshIcons, toast } from './lib/ui.js';
+
+const apiBase = document.body.dataset.apiBase || '/api/v1';
+const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+const form = document.querySelector('#courseScheduleForm');
+const activeSemesterForm = document.querySelector('#activeSemesterForm');
+const rows = document.querySelector('#courseScheduleRows');
+const status = document.querySelector('#courseScheduleStatus');
+const activeSemesterStatus = document.querySelector('#activeSemesterStatus');
+const weekdays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+async function request(path, options = {}) {
+  const response = await fetch(`${apiBase}${path}`, {
+    credentials: 'same-origin',
+    ...options,
+    headers: {
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.method && options.method !== 'GET' ? { 'X-CSRF-Token': csrfToken } : {}),
+      ...options.headers,
+    },
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(payload?.error?.message || `Permintaan gagal (${response.status}).`);
+  }
+  return payload;
+}
+
+function option(label, value) {
+  const element = document.createElement('option');
+  element.value = value;
+  element.textContent = label;
+  return element;
+}
+
+function nextOccurrence(dayOfWeek) {
+  const today = new Date();
+  const delta = (dayOfWeek - (today.getDay() || 7) + 7) % 7 || 7;
+  today.setDate(today.getDate() + delta);
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+function rescheduleForm(schedule) {
+  const details = document.createElement('details');
+  details.className = 'schedule-reschedule';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Tunda pertemuan';
+  const fields = document.createElement('div');
+  fields.className = 'schedule-reschedule-fields';
+  const originalDate = document.createElement('input');
+  originalDate.type = 'date';
+  originalDate.required = true;
+  originalDate.value = nextOccurrence(schedule.dayOfWeek);
+  const newDate = document.createElement('input');
+  newDate.type = 'date';
+  newDate.required = true;
+  const reason = document.createElement('input');
+  reason.type = 'text';
+  reason.maxLength = 300;
+  reason.placeholder = 'Alasan penundaan';
+  reason.required = true;
+  const submit = document.createElement('button');
+  submit.className = 'button';
+  submit.type = 'button';
+  submit.textContent = 'Simpan penundaan';
+  submit.addEventListener('click', async () => {
+    submit.disabled = true;
+    try {
+      await request(`/schedules/${encodeURIComponent(schedule.id)}/reschedule`, {
+        method: 'POST',
+        body: JSON.stringify({
+          originalDate: originalDate.value,
+          newDate: newDate.value,
+          reason: reason.value.trim(),
+        }),
+      });
+      toast('Pertemuan berhasil dijadwalkan ulang.');
+      await loadSchedules();
+      details.open = false;
+    } catch (error) {
+      toast(error.message || 'Pertemuan gagal dijadwalkan ulang.', true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  fields.append(
+    labeledInput('Tanggal semula', originalDate),
+    labeledInput('Tanggal pengganti', newDate),
+    labeledInput('Alasan', reason),
+    submit,
+  );
+  details.append(summary, fields);
+  return details;
+}
+
+function labeledInput(label, input) {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'field';
+  wrapper.append(label, input);
+  return wrapper;
+}
+
+function scheduleRow(schedule) {
+  const row = document.createElement('tr');
+  const values = [
+    `${schedule.name} (${schedule.courseCode})`,
+    schedule.classId,
+    `${weekdays[schedule.dayOfWeek - 1] || '-'} · ${schedule.startTime}–${schedule.endTime} · ${schedule.semester}`,
+    `${schedule.room}${schedule.deviceId ? ` · ${schedule.deviceId}` : ''}`,
+    schedule.lecturer,
+  ];
+  values.forEach((value) => {
+    const cell = document.createElement('td');
+    cell.textContent = value || '-';
+    row.append(cell);
+  });
+  const actions = document.createElement('td');
+  actions.className = 'schedule-actions';
+  actions.append(rescheduleForm(schedule));
+  const remove = document.createElement('button');
+  remove.className = 'button danger';
+  remove.type = 'button';
+  remove.textContent = 'Nonaktifkan';
+  remove.addEventListener('click', async () => {
+    if (!window.confirm(`Nonaktifkan jadwal ${schedule.name} untuk kelas ${schedule.classId}?`)) return;
+    remove.disabled = true;
+    try {
+      await request(`/schedules/${encodeURIComponent(schedule.id)}`, { method: 'DELETE' });
+      toast('Jadwal dinonaktifkan.');
+      await loadSchedules();
+    } catch (error) {
+      toast(error.message || 'Jadwal gagal dinonaktifkan.', true);
+      remove.disabled = false;
+    }
+  });
+  actions.append(remove);
+  row.append(actions);
+  return row;
+}
+
+async function loadSchedules() {
+  try {
+    const result = await request('/schedules');
+    rows.replaceChildren();
+    if (!result.schedules?.length) {
+      const empty = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 6;
+      cell.textContent = 'Belum ada jadwal aktif.';
+      empty.append(cell);
+      rows.append(empty);
+    } else {
+      result.schedules.forEach((schedule) => rows.append(scheduleRow(schedule)));
+    }
+    refreshIcons();
+  } catch (error) {
+    rows.replaceChildren();
+    const failed = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 6;
+    cell.textContent = error.message || 'Jadwal gagal dimuat.';
+    failed.append(cell);
+    rows.append(failed);
+  }
+}
+
+async function initialize() {
+  try {
+    const [courses, classes, semester] = await Promise.all([
+      request('/courses'),
+      request('/classes'),
+      request('/academic/semester'),
+    ]);
+    const courseSelect = document.querySelector('#courseCode');
+    courseSelect.replaceChildren(option('Pilih mata kuliah', ''));
+    courses.forEach((course) => courseSelect.append(option(`${course.name} (${course.code})`, course.code)));
+
+    const classSelect = document.querySelector('#scheduleClassId');
+    classSelect.replaceChildren(option('Pilih kelas', ''));
+    classes.classes.forEach((item) => classSelect.append(option(`${item.id} · ${item.name}`, item.id)));
+
+    const semesterInput = document.querySelector('#scheduleSemester');
+    if (semester.semester) {
+      semesterInput.value = semester.semester;
+      const activeSemesterName = document.querySelector('#activeSemesterName');
+      const activeSemesterStart = document.querySelector('#activeSemesterStart');
+      const activeSemesterEnd = document.querySelector('#activeSemesterEnd');
+      if (activeSemesterName) activeSemesterName.value = semester.semester;
+      if (activeSemesterStart) activeSemesterStart.value = semester.startDate;
+      if (activeSemesterEnd) activeSemesterEnd.value = semester.endDate;
+      activeSemesterStatus.textContent = `Semester aktif: ${semester.semester} (${semester.startDate} – ${semester.endDate}). Pastikan label semester pada jadwal sama persis.`;
+    } else {
+      activeSemesterStatus.textContent = 'Semester aktif belum diatur. Admin perlu mengisinya agar jadwal dapat ditampilkan di mobile.';
+    }
+    const lecturerInput = document.querySelector('#scheduleLecturer');
+    if (document.body.dataset.role === 'dosen') {
+      lecturerInput.value = document.body.dataset.userName || '';
+      lecturerInput.readOnly = true;
+    }
+    status.textContent = 'Setiap mahasiswa terdaftar di kelas akan melihat jadwal mata kuliah kelas tersebut.';
+    await loadSchedules();
+  } catch (error) {
+    status.textContent = error.message || 'Data jadwal gagal dimuat.';
+    toast(status.textContent, true);
+  }
+}
+
+activeSemesterForm?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = activeSemesterForm.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    const values = new FormData(activeSemesterForm);
+    const semester = await request('/academic/semester', {
+      method: 'PUT',
+      body: JSON.stringify({
+        semester: values.get('semester'),
+        startDate: values.get('startDate'),
+        endDate: values.get('endDate'),
+      }),
+    });
+    document.querySelector('#scheduleSemester').value = semester.semester;
+    activeSemesterStatus.textContent = `Semester aktif: ${semester.semester} (${semester.startDate} – ${semester.endDate}). Pastikan label semester pada jadwal sama persis.`;
+    toast('Semester aktif berhasil disimpan.');
+  } catch (error) {
+    toast(error.message || 'Semester aktif gagal disimpan.', true);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+form?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    const values = new FormData(form);
+    await request('/schedules', {
+      method: 'POST',
+      body: JSON.stringify({
+        courseCode: values.get('courseCode'),
+        classId: values.get('classId'),
+        room: values.get('room'),
+        lecturer: values.get('lecturer'),
+        dayOfWeek: Number(values.get('dayOfWeek')),
+        startTime: values.get('startTime'),
+        endTime: values.get('endTime'),
+        semester: values.get('semester'),
+        deviceId: values.get('deviceId'),
+      }),
+    });
+    toast('Jadwal mata kuliah berhasil dibuat.');
+    await loadSchedules();
+  } catch (error) {
+    toast(error.message || 'Jadwal gagal disimpan.', true);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+void initialize();

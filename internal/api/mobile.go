@@ -361,26 +361,22 @@ func (s *Server) mobileCheckInSchedule(ctx context.Context, student security.Mob
 	if scheduleID == "" {
 		return CourseSchedule{}, ErrScheduleUnavailable
 	}
-	var schedule CourseSchedule
-	err := s.db.Collection("schedules").FindOne(ctx, bson.M{
-		"_id": scheduleID, "class_id": student.ClassID, "active": true,
-	}).Decode(&schedule)
+	now := time.Now().In(campusLocation)
+	schedule, err := s.courseOccurrence(ctx, scheduleID, now.Format("2006-01-02"), courseActor{
+		Role: "student", StudentClassID: student.ClassID,
+	})
 	if err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return CourseSchedule{}, ErrScheduleUnavailable
-		}
 		return CourseSchedule{}, err
 	}
 	semester, err := currentSemester(ctx, s.db)
 	if err != nil {
 		return CourseSchedule{}, err
 	}
-	now := time.Now().In(campusLocation)
 	inSemester, err := s.semesterContainsDate(ctx, now)
 	if err != nil {
 		return CourseSchedule{}, err
 	}
-	if !inSemester || semester == "" || schedule.Semester != semester ||
+	if schedule.ClassID != student.ClassID || !inSemester || semester == "" || schedule.Semester != semester ||
 		schedule.DayOfWeek != (int(now.Weekday())+6)%7+1 || !inAttendanceWindow(schedule, now) {
 		return CourseSchedule{}, ErrScheduleUnavailable
 	}
@@ -682,65 +678,6 @@ type attendanceItem struct {
 	ScannedAt    string `json:"scannedAt,omitempty"`
 	Source       string `json:"source,omitempty"`
 	ReviewReason string `json:"reviewReason,omitempty"`
-}
-
-func (s *Server) currentSchedules(ctx context.Context, classID string) ([]CourseSchedule, string, error) {
-	semester, err := currentSemester(ctx, s.db)
-	if err != nil || semester == "" {
-		return []CourseSchedule{}, semester, err
-	}
-	cursor, err := s.db.Collection("schedules").Find(ctx,
-		bson.M{"class_id": classID, "semester": semester, "active": true},
-		options.Find().SetSort(bson.D{{Key: "day_of_week", Value: 1}, {Key: "start_time", Value: 1}}))
-	if err != nil {
-		return nil, semester, err
-	}
-	defer cursor.Close(ctx)
-	var schedules []CourseSchedule
-	if err := cursor.All(ctx, &schedules); err != nil {
-		return nil, semester, err
-	}
-	if schedules == nil {
-		schedules = []CourseSchedule{}
-	}
-	return schedules, semester, nil
-}
-
-func occurrencesForDate(schedules []CourseSchedule, date time.Time) []map[string]any {
-	localDate := date.In(campusLocation)
-	weekday := (int(localDate.Weekday())+6)%7 + 1
-	items := make([]map[string]any, 0)
-	now := time.Now().In(campusLocation)
-	for _, schedule := range schedules {
-		if schedule.DayOfWeek != weekday {
-			continue
-		}
-		start, _ := time.ParseInLocation("15:04", schedule.StartTime, campusLocation)
-		end, _ := time.ParseInLocation("15:04", schedule.EndTime, campusLocation)
-		start = time.Date(localDate.Year(), localDate.Month(), localDate.Day(), start.Hour(), start.Minute(), 0, 0, campusLocation)
-		end = time.Date(localDate.Year(), localDate.Month(), localDate.Day(), end.Hour(), end.Minute(), 0, 0, campusLocation)
-		status := "Akan datang"
-		if localDate.Format("2006-01-02") == now.Format("2006-01-02") {
-			switch {
-			case now.After(end):
-				status = "Tidak hadir"
-			case !now.Before(start):
-				status = "Sedang berlangsung"
-			case now.After(start.Add(-30 * time.Minute)):
-				status = "Berikutnya"
-			}
-		} else if localDate.Before(now) {
-			status = "Tidak hadir"
-		}
-		items = append(items, map[string]any{
-			"date": localDate.Format("2006-01-02"), "scheduleId": schedule.ID,
-			"courseCode": schedule.CourseCode, "courseName": schedule.Name,
-			"classId": schedule.ClassID, "room": schedule.Room, "lecturer": schedule.Lecturer,
-			"dayOfWeek": schedule.DayOfWeek, "startTime": schedule.StartTime, "endTime": schedule.EndTime,
-			"status": status, "deviceId": schedule.DeviceID,
-		})
-	}
-	return items
 }
 
 func (s *Server) attendanceEvents(ctx context.Context, studentID string, schedules []CourseSchedule, statusFilter string) ([]attendanceItem, error) {
