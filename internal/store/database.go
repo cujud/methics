@@ -200,6 +200,7 @@ func (db *Database) seed(ctx context.Context) error {
 		{"ESP32-GED-A1", "ESP32 Gedung A"},
 		{"ESP32-GED-B1", "ESP32 Gedung B"},
 		{"ESP32-QR-A1", "Layar QR Gedung A"},
+		{"ESP32-CAM-A1", "ESP32-CAM-A1"},
 	}
 	for _, device := range devices {
 		_, err := db.Collection("devices").UpdateOne(ctx,

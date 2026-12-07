@@ -9,7 +9,29 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.mongodb.org/mongo-driver/bson"
 )
+
+func TestFaceResultUpdateDoesNotSetSamePathTwice(t *testing.T) {
+	now := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	update := faceResultUpdate(bson.M{
+		"scan_id":   "scan-id",
+		"device_id": "ESP32-CAM-A1",
+		"state":     "hadir",
+	}, now)
+
+	set := update["$set"].(bson.M)
+	setOnInsert := update["$setOnInsert"].(bson.M)
+	for path := range set {
+		if _, exists := setOnInsert[path]; exists {
+			t.Errorf("update path %q appears in both $set and $setOnInsert", path)
+		}
+	}
+	if setOnInsert["created_at"] != now {
+		t.Fatal("$setOnInsert must preserve created_at for new scan documents")
+	}
+}
 
 func TestValidateFaceResult(t *testing.T) {
 	now := time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)

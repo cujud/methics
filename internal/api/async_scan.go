@@ -64,6 +64,16 @@ func normalizeFaceResult(input faceResultPayload) faceResultPayload {
 	return input
 }
 
+func faceResultUpdate(event bson.M, now time.Time) bson.M {
+	return bson.M{
+		"$set":   event,
+		"$unset": bson.M{"pending_expires_at": ""},
+		"$setOnInsert": bson.M{
+			"created_at": now,
+		},
+	}
+}
+
 func validateFaceResult(input faceResultPayload, now time.Time) (faceResultData, error) {
 	input = normalizeFaceResult(input)
 	if !scanIDPattern.MatchString(input.ScanID) {
@@ -192,13 +202,7 @@ func (s *Server) receiveFaceResult(w http.ResponseWriter, r *http.Request) {
 		"_id": "scan:" + input.ScanID, "device_id": input.DeviceID,
 		"callback_received": bson.M{"$ne": true},
 	}
-	update := bson.M{
-		"$set":   event,
-		"$unset": bson.M{"pending_expires_at": ""},
-		"$setOnInsert": bson.M{
-			"scan_id": input.ScanID, "device_id": input.DeviceID, "created_at": time.Now().UTC(),
-		},
-	}
+	update := faceResultUpdate(event, time.Now().UTC())
 	_, err = s.db.Collection("scan_events").UpdateOne(ctx, filter, update, options.Update().SetUpsert(true))
 	if mongo.IsDuplicateKeyError(err) && event["attendance_key"] != nil {
 		delete(event, "attendance_key")
