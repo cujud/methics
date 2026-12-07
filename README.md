@@ -1,4 +1,4 @@
-![svc by algorithmics](https://proxy-assets.etherthink.xyz/algorithmics/methiccs.webp)
+![methics by algorithmics](https://proxy-assets.etherthink.xyz/algorithmics/methiccs.webp)
 # Algorithmics Face Recognation
 
 Sistem absensi mahasiswa berbasis pengenalan wajah untuk Institut Teknologi
