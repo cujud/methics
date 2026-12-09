@@ -103,8 +103,8 @@ func main() {
 	protected.Handle("GET /absen", security.RateLimit(240, time.Minute, "Terlalu banyak permintaan. Coba lagi sebentar.")(http.HandlerFunc(absen.Page)))
 	protected.Handle("POST /absen", security.RateLimit(120, time.Minute, "Terlalu banyak percobaan absen. Coba lagi sebentar.")(http.HandlerFunc(absen.Submit)))
 	protected.Handle("/static/", apiServer.StaticHandler(staticDir))
-	protected.Handle("/api/v1/", security.RequireSession(sessions, database, true)(apiServer.StaffHandler()))
-	protected.Handle("/partials/", security.RequireSession(sessions, database, true)(partials.Handler()))
+	protected.Handle("/api/v1/", security.RequireSession(sessions, database, true)(apiServer.AuditMutations(apiServer.StaffHandler())))
+	protected.Handle("/partials/", security.RequireSession(sessions, database, true)(apiServer.AuditMutations(partials.Handler())))
 
 	csrfHandler := csrf.Protect(
 		[]byte(csrfSecret),

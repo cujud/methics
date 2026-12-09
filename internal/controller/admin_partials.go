@@ -53,6 +53,33 @@ func (p *Partials) deleteStudent(w http.ResponseWriter, r *http.Request) {
 	p.render(w, "mahasiswa_fragment", data)
 }
 
+func (p *Partials) deleteFaceEnrollment(w http.ResponseWriter, r *http.Request) {
+	principal, ok := requireAdminPartial(w, r)
+	if !ok {
+		return
+	}
+	nim := strings.ToUpper(strings.TrimSpace(r.PathValue("nim")))
+	var notice, errMessage string
+	switch err := p.server.DeleteFaceEnrollment(r.Context(), nim); {
+	case errors.Is(err, api.ErrStudentNotFound):
+		errMessage = "Mahasiswa tidak ditemukan."
+	case errors.Is(err, api.ErrInvalidNIM):
+		errMessage = "NIM mahasiswa tidak valid; enrollment tidak dihapus."
+	case errors.Is(err, api.ErrFaceService):
+		errMessage = "Template wajah gagal dihapus dari layanan methics-face. Data mahasiswa tetap tersimpan."
+	case err != nil:
+		errMessage = "Enrollment wajah gagal dihapus."
+	default:
+		notice = fmt.Sprintf("Enrollment wajah untuk NIM %s dihapus. Data mahasiswa dan riwayat absensi tetap dipertahankan.", nim)
+	}
+	data, err := p.mahasiswaRoster(r.Context(), principal, r.FormValue("q"), r.FormValue("class"), notice, errMessage)
+	if err != nil {
+		http.Error(w, "Gagal memuat roster mahasiswa.", http.StatusInternalServerError)
+		return
+	}
+	p.render(w, "mahasiswa_fragment", data)
+}
+
 type staffRow struct {
 	ID          string
 	Username    string

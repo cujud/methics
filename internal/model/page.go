@@ -41,7 +41,7 @@ func NewPage(page, role string, userName, roleClasses, csrfToken string) Page {
 		"kelas":     "Kelas",
 		"jadwal":    "Jadwal mata kuliah",
 		"laporan":   "Laporan absensi",
-		"logs":      "Log pemindaian",
+		"logs":      "Logs",
 		"akses":     "Akses & pengguna",
 		"profil":    "Profil saya",
 	}

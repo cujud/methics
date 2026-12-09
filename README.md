@@ -17,7 +17,7 @@ Untuk orientasi cepat AI/kontributor berikutnya, mulai dari
 | Komponen | Status |
 | --- | --- |
 | Backend Go + dashboard staf (login, ringkasan, mahasiswa, kelas, laporan, log, akses) | berjalan |
-| Administrasi: tambah/hapus mahasiswa, buat/hapus akun dosen | berjalan (administrator) |
+| Administrasi: tambah/hapus mahasiswa, buat/hapus akun dosen, tambah mata kuliah | berjalan (administrator) |
 | Pengelolaan kelas: tambah/hapus kelas | berjalan (administrator dan dosen; penghapusan diblokir bila kelas masih dipakai) |
 | MongoDB (index + seed kelas/perangkat otomatis) | berjalan |
 | Firmware perangkat absensi ESP32 + ESP32-CAM (UART) (`devices/esp32_scanner`, `devices/esp32cam_uart`) | tersedia; commissioning perangkat keras wajib sebelum pemasangan |
@@ -129,7 +129,7 @@ reverse proxy dan infrastruktur deployment.
 | `/mahasiswa` | roster, pendaftaran & penghapusan mahasiswa, enrollment wajah dengan rekaman video 10 detik dari kamera perangkat, lihat foto preview enrollment | staf (aksi tulis: administrator) |
 | `/kelas` | kehadiran dan enrollment per kelas; tambah/hapus kelas | staf (pengelolaan kelas: administrator dan dosen) |
 | `/laporan` | rekap status scan hari ini, kehadiran per kelas, 50 scan terbaru, cetak | staf |
-| `/logs` | log pemindaian seluruh waktu (200 terbaru) dengan filter status, kelas, pencarian, dan tautan foto capture | staf |
+| `/logs` | hingga 200 aktivitas perubahan dashboard dan log pemindaian seluruh waktu dengan filter status, kelas, pencarian, dan tautan foto capture | staf (administrator melihat semua aktivitas dashboard; dosen melihat aktivitas akunnya) |
 | `/akses` | buat & hapus akun dosen, daftar akun staf (dengan foto profil), matriks role | administrator |
 | `/profil` | profil akun sendiri: nama tampilan, NIDN, email, nomor HP, foto profil (unggah/ganti/hapus ke S3), ganti password | staf (hanya akun sendiri) |
 | `/login` | login staf | publik |
@@ -394,6 +394,7 @@ Detail di [kontrak API](#kontrak-api). Ringkasan:
 - `GET /api/v1/dashboard`, `/classes`, `/reports` — session staf
 - `POST /api/v1/students` — administrator + CSRF (JSON)
 - `POST /api/v1/students/{nim}/face-template` — administrator + CSRF (multipart `images`, 1–6 foto JPEG dari kamera browser; halaman kamera memerlukan HTTPS atau localhost)
+- `DELETE /api/v1/students/{nim}/face-template` — administrator + CSRF (hapus enrollment wajah tanpa menghapus mahasiswa atau riwayat absensi)
 - `DELETE /api/v1/students/{nim}` — administrator + CSRF (hapus mahasiswa + data wajah, foto, riwayat scan)
 - `GET|POST /api/v1/staff`, `DELETE /api/v1/staff/{id}` — administrator + CSRF (akun dosen)
 - `POST /api/v1/scans` — perangkat (multipart `device_id`, `class_id` opsional, `captured_at`, `liveness_passed`, 1–6 `image`; bearer + HMAC)
@@ -405,7 +406,7 @@ Detail di [kontrak API](#kontrak-api). Ringkasan:
 - `GET|POST|DELETE /api/mobile/v1/me/photo` — lihat, unggah/ganti, atau hapus foto profil sendiri (Bearer; JPEG/PNG maksimal 2 MB)
 - `POST /api/mobile/v1/attendance/qr`, `/attendance/face` — absensi terjadwal dengan QR + foto wajah, atau face check-in (Bearer)
 - `GET|POST|PUT|DELETE /api/v1/schedules` dan `GET|PUT /api/v1/academic/semester` — pengelolaan jadwal dan periode aktif oleh staf
-- `GET /api/v1/courses`, `POST /api/v1/schedules/{id}/reschedule` — katalog mata kuliah dan penundaan satu pertemuan melalui service Rust privat
+- `GET|POST /api/v1/courses`, `DELETE /api/v1/courses/{id}`, `POST /api/v1/schedules/{id}/reschedule` — katalog mata kuliah (pengubahan oleh administrator; penghapusan ditolak jika sudah dipakai jadwal) dan penundaan satu pertemuan melalui service Rust privat
 - `PUT|DELETE /api/v1/students/{nim}/mobile-account` — set/reset password atau nonaktifkan akun mobile (administrator)
 
 HMAC dan timestamp melindungi integritas request dan membantu menolak replay;
@@ -438,10 +439,17 @@ aktif melalui formulir **Semester aktif** pada halaman `/jadwal` atau endpoint
 {"semester":"Ganjil 2026/27","startDate":"2026-09-01","endDate":"2027-01-31"}
 ```
 
+Mata kuliah baru ditambahkan administrator pada halaman `/jadwal` atau melalui
+`POST /api/v1/courses` dengan `{"code":"IF204","name":"Basis Data"}`. Kode
+bersifat unik; mata kuliah baru langsung tersedia pada pilihan jadwal.
+Administrator dapat menghapus mata kuliah yang belum dipakai lewat tombol
+**Hapus** atau `DELETE /api/v1/courses/{id}`. Penghapusan ditolak jika mata
+kuliah sudah dipakai oleh jadwal. Go meneruskan operasi katalog/jadwal ke
+service Rust.
+
 Jadwal dibuat melalui `POST /api/v1/schedules` (administrator atau dosen untuk
-kelas yang ditugaskan). Go meneruskan operasi katalog/jadwal ke service Rust.
-Katalog MVP menyediakan kode `SC` (Sistem Cerdas), `SE` (Software Engineer),
-dan `IOT` (Internet of Things). Contoh:
+kelas yang ditugaskan). Katalog awal menyediakan `SC` (Sistem Cerdas), `SE`
+(Software Engineer), dan `IOT` (Internet of Things). Contoh:
 
 ```json
 {
@@ -1086,6 +1094,13 @@ Error (pesan menyebut nomor foto bila relevan, mis. "foto ke-2"):
 | 409 | `face_already_enrolled` | wajah mirip dengan NIM lain; jika kembar, konfirmasi retry yang ditawarkan UI |
 | 502 | `face_service_error` | face service mati, model belum siap, atau timeout |
 
+##### `DELETE /api/v1/students/{nim}/face-template` — administrator + CSRF
+
+Menghapus embedding wajah mahasiswa dari methics-face dan foto audit enrollment
+opsional dari penyimpanan. Data mahasiswa, akun mobile, dan riwayat absensi
+tetap dipertahankan. Setelah berhasil, mahasiswa dapat dienroll kembali.
+Respons `200` berisi `{"nim":"...","faceEnrolled":false,"deleted":true}`.
+
 ##### `POST /api/v1/scans` — perangkat
 
 `multipart/form-data`: `device_id`, `class_id` (**opsional**; kosong = kelas
@@ -1204,11 +1219,12 @@ Filter `class` dari dosen yang bukan kelasnya menghasilkan data kosong.
 | `GET /partials/mahasiswa/form` | form dialog pendaftaran | administrator | sekali saat halaman dimuat |
 | `POST /partials/mahasiswa/students` | tambah mahasiswa (form-urlencoded `name`, `nim`, `classId`); dialog tetap terbuka sampai roster memuat mahasiswa baru | administrator | — |
 | `POST /partials/mahasiswa/{nim}/face-template` | enrollment / enrollment ulang wajah (multipart `video` WebM/MP4 ±10 detik, preview JPEG opsional; filter `q`/`class` diteruskan sebagai query) | administrator | — |
+| `DELETE /partials/mahasiswa/{nim}/face-template` | hapus enrollment wajah dan foto audit, tanpa menghapus mahasiswa/absensi → roster | administrator | konfirmasi `hx-confirm` |
 | `DELETE /partials/mahasiswa/{nim}` | hapus mahasiswa + data wajah, foto, riwayat scan (konfirmasi `hx-confirm`; `q`/`class` lewat `hx-include`) → roster | administrator | — |
 | `GET /partials/akses/staff` | form buat dosen + tabel akun staf | administrator | sekali saat halaman `/akses` dimuat |
 | `POST /partials/akses/lecturers` | buat akun dosen (form `username`, `displayName`, `password`, `classIds` berulang) → fragment akun | administrator | — |
 | `DELETE /partials/akses/staff/{id}` | hapus akun dosen (konfirmasi) → fragment akun | administrator | — |
-| `GET /partials/logs?q=&status=&class=` | log pemindaian seluruh waktu, maks 200 baris (+ ringkasan via `hx-swap-oob`) | staf | `load, every 15s`, ketik, ganti filter |
+| `GET /partials/logs?q=&status=&class=` | hingga 200 aktivitas dashboard dan log pemindaian seluruh waktu (+ ringkasan via `hx-swap-oob`) | staf | `load, every 15s`, ketik, ganti filter |
 
 ID kelas dinormalisasi menjadi huruf besar dan harus 2–32 karakter alfanumerik
 atau tanda hubung; nama wajib diisi dan maksimal 120 karakter. Kelas awal yang
@@ -3521,6 +3537,7 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 | FR-LOG-04 | Ringkasan jumlah total/terverifikasi/ditinjau/ditolak seluruh waktu | S | `[TERSEDIA]` |
 | FR-LOG-05 | Log dapat dicetak | B | `[TERSEDIA]` |
 | FR-LOG-06 | Paginasi untuk melihat lebih dari 200 event | S | `[BELUM]` |
+| FR-LOG-07 | Menampilkan aksi tulis dashboard dengan pengguna, jenis aktivitas, waktu, dan status HTTP | S | `[TERSEDIA]` |
 
 #### 4. Kebutuhan Antarmuka Eksternal
 

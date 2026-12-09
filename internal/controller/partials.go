@@ -57,6 +57,7 @@ func (p *Partials) Handler() http.Handler {
 	mux.HandleFunc("GET /partials/mahasiswa/form", p.mahasiswaForm)
 	mux.HandleFunc("POST /partials/mahasiswa/students", p.createStudent)
 	mux.HandleFunc("POST /partials/mahasiswa/{nim}/face-template", p.enrollFace)
+	mux.HandleFunc("DELETE /partials/mahasiswa/{nim}/face-template", p.deleteFaceEnrollment)
 	mux.HandleFunc("DELETE /partials/mahasiswa/{nim}", p.deleteStudent)
 	mux.HandleFunc("GET /partials/akses/staff", p.staff)
 	mux.HandleFunc("POST /partials/akses/lecturers", p.createLecturer)
@@ -699,6 +700,7 @@ type logsFragmentData struct {
 	EventCount int
 	Filtered   bool
 	EmptyText  string
+	Activities []api.ActivityEvent
 }
 
 func (p *Partials) logs(w http.ResponseWriter, r *http.Request) {
@@ -722,6 +724,11 @@ func (p *Partials) logs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Gagal memuat log pemindaian.", http.StatusInternalServerError)
 		return
 	}
+	activities, err := p.server.DashboardActivities(ctx, principal.Role, principal.UserID)
+	if err != nil {
+		http.Error(w, "Gagal memuat aktivitas dashboard.", http.StatusInternalServerError)
+		return
+	}
 
 	filtered := (statusFilter != "" && statusFilter != "all") || (classFilter != "" && classFilter != "all") || search != ""
 
@@ -729,6 +736,7 @@ func (p *Partials) logs(w http.ResponseWriter, r *http.Request) {
 		Events:     events,
 		EventCount: len(events),
 		Filtered:   filtered,
+		Activities: activities,
 	}
 	data.Summary.Total = statuses["Hadir"] + statuses["Perlu ditinjau"] + statuses["Ditolak"]
 	data.Summary.Verified = statuses["Hadir"]

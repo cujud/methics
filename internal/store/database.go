@@ -164,6 +164,14 @@ func (db *Database) migrate(ctx context.Context) error {
 		return fmt.Errorf("index scan_events async attendance: %w", err)
 	}
 
+	_, err = db.Collection("dashboard_activity").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "created_at", Value: -1}}},
+		{Keys: bson.D{{Key: "actor_id", Value: 1}, {Key: "created_at", Value: -1}}},
+	})
+	if err != nil {
+		return fmt.Errorf("index dashboard_activity: %w", err)
+	}
+
 	return nil
 }
 

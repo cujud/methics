@@ -41,9 +41,13 @@ dari koleksi `schedules` milik Go secara idempoten. Pertahankan koleksi lama
 sampai migrasi terverifikasi di database tujuan.
 
 Katalog awal berisi `SC` (Sistem Cerdas), `SE` (Software Engineer), dan `IOT`
-(Internet of Things). Untuk MVP ini, mahasiswa melihat semua mata kuliah aktif
-yang dijadwalkan untuk kelasnya; pendaftaran mata kuliah individual belum
-dimodelkan.
+(Internet of Things). Administrator dapat menambahkan mata kuliah dari halaman
+`/jadwal`; kode harus unik dan 1-20 karakter (huruf, angka, `_`, `-`), nama
+1-120 karakter. Dosen dapat memakai mata kuliah aktif saat menyusun jadwal,
+tetapi hanya administrator yang dapat mengubah katalog. Mata kuliah hanya dapat
+dihapus permanen jika belum digunakan oleh jadwal mana pun. Untuk MVP ini,
+mahasiswa melihat semua mata kuliah aktif yang dijadwalkan untuk kelasnya;
+pendaftaran mata kuliah individual belum dimodelkan.
 
 ## Alur API
 
@@ -52,6 +56,8 @@ meneruskan role staf yang telah terautentikasi beserta penugasan kelas melalui
 header internal. Client harus menggunakan route Go:
 
 - `GET /api/v1/courses`
+- `POST /api/v1/courses` (administrator)
+- `DELETE /api/v1/courses/{id}` (administrator; ditolak jika mata kuliah telah digunakan)
 - `GET|POST /api/v1/schedules`
 - `GET|PUT|DELETE /api/v1/schedules/{id}`
 - `POST /api/v1/schedules/{id}/reschedule`

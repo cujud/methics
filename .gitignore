@@ -7,5 +7,5 @@ __pycache__/
 # Kredensial firmware perangkat (salin dari secrets.example.h)
 secrets.h
 .vscode/
-methics-mobile/
+methics-mobile/android
 course-service/target/

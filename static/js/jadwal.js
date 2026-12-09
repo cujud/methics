@@ -4,6 +4,7 @@ const apiBase = document.body.dataset.apiBase || '/api/v1';
 const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
 const weekdays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 const boundForms = new WeakSet();
+const loadedForms = new WeakSet();
 
 async function request(path, options = {}) {
   const response = await fetch(`${apiBase}${path}`, {
@@ -28,6 +29,12 @@ function option(label, value) {
   element.value = value;
   element.textContent = label;
   return element;
+}
+
+function populateCourseOptions(select, courses, selectedCode = '') {
+  select.replaceChildren(option('Pilih mata kuliah', ''));
+  courses.forEach((course) => select.append(option(`${course.name} (${course.code})`, course.code)));
+  select.value = selectedCode;
 }
 
 function nextOccurrence(dayOfWeek) {
@@ -135,6 +142,46 @@ function scheduleRow(schedule, rows) {
   return row;
 }
 
+function courseCatalogRow(course, rows, courseSelect) {
+  const row = document.createElement('tr');
+  for (const value of [course.code, course.name]) {
+    const cell = document.createElement('td');
+    cell.textContent = value;
+    row.append(cell);
+  }
+  const actions = document.createElement('td');
+  const remove = document.createElement('button');
+  remove.className = 'button danger';
+  remove.type = 'button';
+  remove.textContent = 'Hapus';
+  remove.addEventListener('click', async () => {
+    if (!window.confirm(`Hapus mata kuliah ${course.name} (${course.code})? Mata kuliah yang sudah dipakai jadwal tidak dapat dihapus.`)) return;
+    remove.disabled = true;
+    try {
+      await request(`/courses/${encodeURIComponent(course.id)}`, { method: 'DELETE' });
+      row.remove();
+      const optionToRemove = [...courseSelect.options].find((item) => item.value === course.code);
+      if (optionToRemove) optionToRemove.remove();
+      if (courseSelect.value === course.code) courseSelect.value = '';
+      if (rows.children.length === 0) {
+        const empty = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 3;
+        cell.textContent = 'Belum ada mata kuliah.';
+        empty.append(cell);
+        rows.append(empty);
+      }
+      toast('Mata kuliah berhasil dihapus.');
+    } catch (error) {
+      toast(error.message || 'Mata kuliah gagal dihapus.', true);
+      remove.disabled = false;
+    }
+  });
+  actions.append(remove);
+  row.append(actions);
+  return row;
+}
+
 async function loadSchedules(rows) {
   try {
     const result = await request('/schedules');
@@ -169,8 +216,21 @@ async function loadPageData(form, rows, status, activeSemesterStatus) {
       request('/academic/semester'),
     ]);
     const courseSelect = form.querySelector('#courseCode');
-    courseSelect.replaceChildren(option('Pilih mata kuliah', ''));
-    courses.forEach((course) => courseSelect.append(option(`${course.name} (${course.code})`, course.code)));
+    populateCourseOptions(courseSelect, courses);
+    const courseRows = document.querySelector('#courseCatalogRows');
+    if (courseRows) {
+      courseRows.replaceChildren();
+      if (courses.length === 0) {
+        const empty = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 3;
+        cell.textContent = 'Belum ada mata kuliah.';
+        empty.append(cell);
+        courseRows.append(empty);
+      } else {
+        courses.forEach((course) => courseRows.append(courseCatalogRow(course, courseRows, courseSelect)));
+      }
+    }
 
     const classSelect = form.querySelector('#scheduleClassId');
     classSelect.replaceChildren(option('Pilih kelas', ''));
@@ -202,7 +262,38 @@ async function loadPageData(form, rows, status, activeSemesterStatus) {
   }
 }
 
-function bindFormHandlers(form, rows, activeSemesterForm, activeSemesterStatus) {
+function bindFormHandlers(form, rows, activeSemesterForm, activeSemesterStatus, courseCatalogForm, courseCatalogStatus) {
+  courseCatalogForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = courseCatalogForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    courseCatalogStatus.textContent = '';
+    try {
+      const values = new FormData(courseCatalogForm);
+      const course = await request('/courses', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: values.get('code'),
+          name: values.get('name'),
+        }),
+      });
+      const courseSelect = form.querySelector('#courseCode');
+      courseSelect.add(option(`${course.name} (${course.code})`, course.code));
+      courseSelect.value = course.code;
+      const courseRows = document.querySelector('#courseCatalogRows');
+      if (courseRows?.querySelector('td[colspan="3"]')) courseRows.replaceChildren();
+      courseRows?.append(courseCatalogRow(course, courseRows, courseSelect));
+      courseCatalogForm.reset();
+      courseCatalogStatus.textContent = `Mata kuliah ${course.name} (${course.code}) berhasil ditambahkan.`;
+      toast('Mata kuliah berhasil ditambahkan.');
+    } catch (error) {
+      courseCatalogStatus.textContent = error.message || 'Mata kuliah gagal ditambahkan.';
+      toast(courseCatalogStatus.textContent, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
   activeSemesterForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const submit = activeSemesterForm.querySelector('button[type="submit"]');
@@ -257,13 +348,15 @@ function bindFormHandlers(form, rows, activeSemesterForm, activeSemesterStatus) 
   });
 }
 
-export function initializeCourseSchedulePage() {
+export function initializeCourseSchedulePage(refresh = false) {
   const form = document.querySelector('#courseScheduleForm');
   const rows = document.querySelector('#courseScheduleRows');
   const status = document.querySelector('#courseScheduleStatus');
   const activeSemesterStatus = document.querySelector('#activeSemesterStatus');
   if (!form || !rows || !status || !activeSemesterStatus) return;
 
+  if (!refresh && loadedForms.has(form)) return;
+  loadedForms.add(form);
   if (!boundForms.has(form)) {
     boundForms.add(form);
     bindFormHandlers(
@@ -271,6 +364,8 @@ export function initializeCourseSchedulePage() {
       rows,
       document.querySelector('#activeSemesterForm'),
       activeSemesterStatus,
+      document.querySelector('#courseCatalogForm'),
+      document.querySelector('#courseCatalogStatus'),
     );
   }
   void loadPageData(form, rows, status, activeSemesterStatus);

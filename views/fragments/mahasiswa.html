@@ -43,6 +43,14 @@
               title="Rekam video wajah selama 10 detik menggunakan kamera">
               <i data-lucide="camera"></i>{{if .FaceEnrolled}}Enroll ulang{{else}}Enroll wajah{{end}}
             </button>
+            {{if .FaceEnrolled}}
+            <button class="button danger face-enroll-button" type="button"
+              hx-delete="/partials/mahasiswa/{{.StudentNIM}}/face-template"
+              hx-include="#studentFilters" hx-target="#rosterRegion" hx-swap="innerHTML"
+              hx-confirm="Hapus seluruh embedding wajah NIM {{.StudentNIM}} dari semua model? Data mahasiswa dan riwayat absensi tetap dipertahankan.">
+              <i data-lucide="scan-face"></i>Hapus enrollment
+            </button>
+            {{end}}
             {{else}}
             <button class="button face-enroll-button" type="button" disabled
               title="Status enrollment tidak dapat dipastikan">Status tidak tersedia</button>

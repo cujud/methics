@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Timelike, Utc, Weekday};
 use futures_util::TryStreamExt;
@@ -27,6 +27,44 @@ const COURSES: [(&str, &str, &str); 3] = [
 struct AppState {
     db: Database,
     service_token: Arc<String>,
+}
+
+fn require_administrator(actor: &Actor) -> Result<(), ApiError> {
+    if actor.role == "administrator" {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Hanya administrator yang dapat menambahkan mata kuliah.",
+        ))
+    }
+}
+
+fn normalize_course_input(input: CourseInput) -> Result<Course, ApiError> {
+    let code = input.code.trim().to_ascii_uppercase();
+    let name = input.name.trim();
+    let valid_code = !code.is_empty()
+        && code.len() <= 20
+        && code
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_ascii_alphanumeric())
+        && code
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'));
+    if !valid_code || name.is_empty() || name.chars().count() > 120 {
+        return Err(ApiError::bad_request(
+            "Kode harus 1-20 karakter (huruf, angka, _ atau -), dan nama 1-120 karakter.",
+        ));
+    }
+
+    Ok(Course {
+        id: format!("course-{}", code.to_ascii_lowercase()),
+        code,
+        name: name.to_owned(),
+        active: true,
+    })
 }
 
 #[derive(Debug)]
@@ -91,6 +129,13 @@ struct Course {
     code: String,
     name: String,
     active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CourseInput {
+    code: String,
+    name: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -312,6 +357,101 @@ async fn courses(
     Ok(Json(items))
 }
 
+async fn create_course(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<CourseInput>,
+) -> Result<(StatusCode, Json<Course>), ApiError> {
+    let actor = authorize(&headers, &state.service_token)?;
+    require_administrator(&actor)?;
+
+    let course = normalize_course_input(input)?;
+    let catalog = collection::<Course>(&state.db, "course_catalog");
+    if catalog
+        .find_one(doc! { "code": &course.code })
+        .await
+        .map_err(|_| ApiError::internal())?
+        .is_some()
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "course_code_exists",
+            "Kode mata kuliah sudah digunakan.",
+        ));
+    }
+
+    if catalog.insert_one(&course).await.is_err() {
+        if catalog
+            .find_one(doc! { "code": &course.code })
+            .await
+            .map_err(|_| ApiError::internal())?
+            .is_some()
+        {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "course_code_exists",
+                "Kode mata kuliah sudah digunakan.",
+            ));
+        }
+        return Err(ApiError::internal());
+    }
+    Ok((StatusCode::CREATED, Json(course)))
+}
+
+async fn delete_course(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor = authorize(&headers, &state.service_token)?;
+    require_administrator(&actor)?;
+
+    let catalog = collection::<Course>(&state.db, "course_catalog");
+    let course = catalog
+        .find_one(doc! { "id": &id, "active": true })
+        .await
+        .map_err(|_| ApiError::internal())?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                "course_not_found",
+                "Mata kuliah tidak ditemukan.",
+            )
+        })?;
+
+    let schedule_count = collection::<Schedule>(&state.db, "course_schedules")
+        .count_documents(doc! {
+            "$or": [
+                { "courseId": &course.id },
+                { "courseCode": &course.code },
+            ]
+        })
+        .await
+        .map_err(|_| ApiError::internal())?;
+    if schedule_count > 0 {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "course_in_use",
+            "Mata kuliah tidak dapat dihapus karena sudah digunakan pada jadwal.",
+        ));
+    }
+
+    let result = catalog
+        .delete_one(doc! { "id": &course.id, "active": true })
+        .await
+        .map_err(|_| ApiError::internal())?;
+    if result.deleted_count == 0 {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "course_not_found",
+            "Mata kuliah tidak ditemukan.",
+        ));
+    }
+    Ok(Json(
+        serde_json::json!({ "id": course.id, "deleted": true }),
+    ))
+}
+
 async fn list_schedules(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -380,7 +520,7 @@ async fn create_schedule(
 ) -> Result<(StatusCode, Json<Schedule>), ApiError> {
     let actor = authorize(&headers, &state.service_token)?;
     require_manager(&actor)?;
-    let schedule = normalize_schedule(input, &actor, None).await?;
+    let schedule = normalize_schedule(&state.db, input, &actor, None).await?;
     if !can_access_class(&actor, &schedule.class_id) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -413,7 +553,7 @@ async fn update_schedule(
             "Anda tidak memiliki izin mengelola jadwal ini.",
         ));
     }
-    let mut schedule = normalize_schedule(input, &actor, Some(&old)).await?;
+    let mut schedule = normalize_schedule(&state.db, input, &actor, Some(&old)).await?;
     schedule.id = id.clone();
     schedule.created_at = old.created_at;
     schedule.updated_at = Utc::now().to_rfc3339();
@@ -628,17 +768,17 @@ async fn resolve(
 }
 
 async fn normalize_schedule(
+    db: &Database,
     input: ScheduleInput,
     actor: &Actor,
     existing: Option<&Schedule>,
 ) -> Result<Schedule, ApiError> {
     let course_code = input.course_code.trim().to_uppercase();
-    let Some((_, name, course_id)) = COURSES.iter().find(|(code, _, _)| *code == course_code)
-    else {
-        return Err(ApiError::bad_request(
-            "Pilih salah satu mata kuliah yang tersedia.",
-        ));
-    };
+    let course = collection::<Course>(db, "course_catalog")
+        .find_one(doc! { "code": &course_code, "active": true })
+        .await
+        .map_err(|_| ApiError::internal())?
+        .ok_or_else(|| ApiError::bad_request("Pilih salah satu mata kuliah yang tersedia."))?;
     let class_id = input.class_id.trim().to_uppercase();
     let room = input.room.trim();
     let semester = input.semester.trim();
@@ -670,9 +810,9 @@ async fn normalize_schedule(
         id: old
             .map(|item| item.id.clone())
             .unwrap_or_else(|| format!("course-{}", uuid::Uuid::new_v4())),
-        course_id: (*course_id).to_owned(),
+        course_id: course.id,
         course_code,
-        name: (*name).to_owned(),
+        name: course.name,
         class_id,
         room: room.to_owned(),
         lecturer: lecturer.to_owned(),
@@ -921,6 +1061,14 @@ async fn seed_and_migrate(db: &Database) -> Result<(), Box<dyn std::error::Error
                 .build(),
         )
         .await?;
+    collection::<Course>(db, "course_catalog")
+        .create_index(
+            IndexModel::builder()
+                .keys(doc! { "code": 1 })
+                .options(IndexOptions::builder().unique(true).build())
+                .build(),
+        )
+        .await?;
     collection::<Schedule>(db, "course_schedules")
         .create_index(
             IndexModel::builder()
@@ -1021,7 +1169,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let app = Router::new()
         .route("/healthz", get(health))
-        .route("/v1/courses", get(courses))
+        .route("/v1/courses", get(courses).post(create_course))
+        .route("/v1/courses/{id}", delete(delete_course))
         .route("/v1/schedules", get(list_schedules).post(create_schedule))
         .route(
             "/v1/schedules/{id}",
@@ -1038,4 +1187,66 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Methics course service listening on {address}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_course_input_uppercases_code_and_trims_name() {
+        let course = normalize_course_input(CourseInput {
+            code: " if204 ".to_owned(),
+            name: "  Basis Data  ".to_owned(),
+        })
+        .expect("course input should be valid");
+
+        assert_eq!(course.code, "IF204");
+        assert_eq!(course.name, "Basis Data");
+        assert_eq!(course.id, "course-if204");
+        assert!(course.active);
+    }
+
+    #[test]
+    fn normalize_course_input_rejects_invalid_code_and_empty_name() {
+        for input in [
+            CourseInput {
+                code: "IF 204".to_owned(),
+                name: "Basis Data".to_owned(),
+            },
+            CourseInput {
+                code: "IF204".to_owned(),
+                name: "   ".to_owned(),
+            },
+        ] {
+            assert!(normalize_course_input(input).is_err());
+        }
+    }
+
+    #[test]
+    fn only_administrators_can_add_courses() {
+        assert!(
+            require_administrator(&Actor {
+                role: "administrator".to_owned(),
+                user_id: String::new(),
+                display_name: String::new(),
+                class_ids: Vec::new(),
+                student_class_id: String::new(),
+            })
+            .is_ok()
+        );
+
+        assert_eq!(
+            require_administrator(&Actor {
+                role: "dosen".to_owned(),
+                user_id: String::new(),
+                display_name: String::new(),
+                class_ids: Vec::new(),
+                student_class_id: String::new(),
+            })
+            .expect_err("lecturers must not add courses")
+            .status,
+            StatusCode::FORBIDDEN
+        );
+    }
 }

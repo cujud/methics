@@ -111,6 +111,8 @@ func (s *Server) StaffHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/classes", s.classes)
 	mux.HandleFunc("GET /api/v1/reports", s.reports)
 	mux.HandleFunc("GET /api/v1/courses", s.courseList)
+	mux.HandleFunc("POST /api/v1/courses", s.createCourse)
+	mux.HandleFunc("DELETE /api/v1/courses/{id}", s.deleteCourse)
 	mux.HandleFunc("GET /api/v1/schedules", s.scheduleList)
 	mux.HandleFunc("POST /api/v1/schedules", s.createSchedule)
 	mux.HandleFunc("PUT /api/v1/schedules/{id}", s.updateSchedule)
@@ -122,6 +124,7 @@ func (s *Server) StaffHandler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/students/{nim}/mobile-account", s.setStudentMobilePassword)
 	mux.HandleFunc("DELETE /api/v1/students/{nim}/mobile-account", s.disableStudentMobileAccount)
 	mux.HandleFunc("POST /api/v1/students/{nim}/face-template", s.enrollFace)
+	mux.HandleFunc("DELETE /api/v1/students/{nim}/face-template", s.deleteFaceEnrollment)
 	mux.HandleFunc("GET /api/v1/face/models", s.listFaceModels)
 	mux.HandleFunc("POST /api/v1/face/models/download", s.downloadFaceModel)
 	mux.HandleFunc("POST /api/v1/face/models/switch", s.switchFaceModels)
@@ -1358,6 +1361,27 @@ func (s *Server) enrollFace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"nim": nim, "faceEnrolled": true, "result": response})
+}
+
+func (s *Server) deleteFaceEnrollment(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	nim := strings.ToUpper(strings.TrimSpace(r.PathValue("nim")))
+	if err := s.DeleteFaceEnrollment(r.Context(), nim); err != nil {
+		switch {
+		case errors.Is(err, ErrStudentNotFound):
+			writeError(w, http.StatusNotFound, "student_not_found", "Mahasiswa tidak ditemukan.")
+		case errors.Is(err, ErrInvalidNIM):
+			writeError(w, http.StatusBadRequest, "invalid_nim", "NIM tidak valid.")
+		case errors.Is(err, ErrFaceService):
+			writeError(w, http.StatusBadGateway, "face_service_error", "Template wajah gagal dihapus dari layanan methics-face. Data mahasiswa tetap tersimpan.")
+		default:
+			writeError(w, http.StatusInternalServerError, "delete_enrollment_error", "Gagal menghapus data enrollment wajah.")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nim": nim, "faceEnrolled": false, "deleted": true})
 }
 
 // EnrollErrorMessage menerjemahkan error EnrollFace menjadi pesan berbahasa

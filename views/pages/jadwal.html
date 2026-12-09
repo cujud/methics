@@ -23,6 +23,28 @@
   {{end}}
   <p id="activeSemesterStatus" class="role-note course-schedule-status" role="status">Memuat semester aktif...</p>
 </section>
+{{if eq .Role "administrator"}}
+<section class="panel course-schedule-panel">
+  <div class="panel-header">
+    <div>
+      <h2 class="panel-title">Tambah mata kuliah</h2>
+      <p class="panel-caption">Mata kuliah baru akan tersedia pada pilihan pembuatan jadwal.</p>
+    </div>
+  </div>
+  <form id="courseCatalogForm" class="course-schedule-form">
+    <label class="field">Kode mata kuliah<input name="code" maxlength="20" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" placeholder="Contoh: IF204" required></label>
+    <label class="field">Nama mata kuliah<input name="name" maxlength="120" placeholder="Contoh: Basis Data" required></label>
+    <div class="course-schedule-submit"><button class="button primary" type="submit"><i data-lucide="plus"></i>Tambah mata kuliah</button></div>
+  </form>
+  <p id="courseCatalogStatus" class="role-note course-schedule-status" role="status"></p>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Kode</th><th>Mata kuliah</th><th>Aksi</th></tr></thead>
+      <tbody id="courseCatalogRows"><tr><td colspan="3">Memuat mata kuliah...</td></tr></tbody>
+    </table>
+  </div>
+</section>
+{{end}}
 <section class="panel course-schedule-panel">
   <div class="panel-header">
     <div>

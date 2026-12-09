@@ -1,6 +1,6 @@
 // Entry point frontend; initialize page behavior after full loads and htmx swaps.
 import { refreshIcons, toast } from './lib/ui.js';
-import { initializeCourseSchedulePage } from './jadwal.js?v=20261207-schedule-reload';
+import { initializeCourseSchedulePage } from './jadwal.js?v=20261210-htmx-lifecycle';
 import './profile.js';
 
 refreshIcons();
@@ -20,15 +20,15 @@ let faceCameraGeneration = 0;
 let faceRecordingPending = false;
 let faceEnrollmentPending = false;
 
-const faceCameraDialog = document.querySelector('#faceEnrollmentDialog');
-const faceCameraVideo = document.querySelector('#faceCameraVideo');
-const faceCameraStatus = document.querySelector('#faceCameraStatus');
-const faceCameraSelect = document.querySelector('#faceCameraSelect');
-const faceCapturePreview = document.querySelector('#faceCapturePreview');
-const faceCaptureButton = document.querySelector('#faceCaptureButton');
-const faceCaptureButtonLabel = document.querySelector('#faceCaptureButtonLabel');
-const faceUndoCapture = document.querySelector('#faceUndoCapture');
-const faceSubmitEnrollment = document.querySelector('#faceSubmitEnrollment');
+let faceCameraDialog = null;
+let faceCameraVideo = null;
+let faceCameraStatus = null;
+let faceCameraSelect = null;
+let faceCapturePreview = null;
+let faceCaptureButton = null;
+let faceCaptureButtonLabel = null;
+let faceUndoCapture = null;
+let faceSubmitEnrollment = null;
 
 function updateFaceCameraControls() {
   if (!faceCaptureButton || !faceUndoCapture || !faceSubmitEnrollment) return;
@@ -467,15 +467,30 @@ if (htmx) {
       else link.removeAttribute('aria-current');
     });
   };
+  const initializeSwappedPage = (refreshSchedule = false) => {
+    const main = document.querySelector('#main-content');
+    if (!main) return;
+    document.body.dataset.page = main.dataset.page ?? document.body.dataset.page;
+    initializeFaceEnrollmentControls();
+    initializeCourseSchedulePage(refreshSchedule);
+  };
   document.body.addEventListener('htmx:afterSwap', () => {
     refreshIcons();
     syncActiveNavigation();
-    document.body.dataset.page = document.querySelector('#main-content')?.dataset.page ?? document.body.dataset.page;
-    initializeCourseSchedulePage();
+    initializeSwappedPage();
+  });
+  document.body.addEventListener('htmx:load', (event) => {
+    const main = document.querySelector('#main-content');
+    const loadedElement = event.detail?.elt;
+    if (main && loadedElement && (loadedElement === main || main.contains(loadedElement))) {
+      initializeSwappedPage();
+      refreshIcons();
+      syncActiveNavigation();
+    }
   });
   document.body.addEventListener('htmx:historyRestore', () => {
     syncActiveNavigation();
-    initializeCourseSchedulePage();
+    initializeSwappedPage(true);
   });
 }
 
@@ -559,11 +574,26 @@ document.body.addEventListener('student-dialog-close', () => {
   document.querySelector('#studentDialog')?.close();
 });
 
-// Delegasi klik global supaya tetap bekerja untuk markup yang ditukar htmx.
-if (faceCameraDialog) {
+const boundFaceCameraDialogs = new WeakSet();
+
+function initializeFaceEnrollmentControls() {
+  const dialog = document.querySelector('#faceEnrollmentDialog');
+  if (faceCameraDialog && faceCameraDialog !== dialog) stopFaceCamera();
+  faceCameraDialog = dialog;
+  faceCameraVideo = document.querySelector('#faceCameraVideo');
+  faceCameraStatus = document.querySelector('#faceCameraStatus');
+  faceCameraSelect = document.querySelector('#faceCameraSelect');
+  faceCapturePreview = document.querySelector('#faceCapturePreview');
+  faceCaptureButton = document.querySelector('#faceCaptureButton');
+  faceCaptureButtonLabel = document.querySelector('#faceCaptureButtonLabel');
+  faceUndoCapture = document.querySelector('#faceUndoCapture');
+  faceSubmitEnrollment = document.querySelector('#faceSubmitEnrollment');
+
+  if (!faceCameraDialog || boundFaceCameraDialogs.has(faceCameraDialog)) return;
+  boundFaceCameraDialogs.add(faceCameraDialog);
   faceCameraDialog.addEventListener('close', stopFaceCamera);
   faceCameraDialog.querySelectorAll('[data-face-camera-close]').forEach((button) => {
-    button.addEventListener('click', () => faceCameraDialog.close());
+    button.addEventListener('click', () => dialog.close());
   });
   faceCameraSelect.addEventListener('change', async () => {
     if (!faceCameraSelect.value) return;
@@ -591,6 +621,7 @@ if (faceCameraDialog) {
   });
   faceSubmitEnrollment.addEventListener('click', submitFaceEnrollment);
 }
+initializeFaceEnrollmentControls();
 
 document.querySelector('#studentDialog')?.addEventListener('close', () => {
   studentDialogGeneration += 1;

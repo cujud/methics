@@ -49,6 +49,14 @@ func (s *Server) courseList(w http.ResponseWriter, r *http.Request) {
 	s.proxyCourseService(w, r, "/v1/courses")
 }
 
+func (s *Server) createCourse(w http.ResponseWriter, r *http.Request) {
+	s.proxyCourseService(w, r, "/v1/courses")
+}
+
+func (s *Server) deleteCourse(w http.ResponseWriter, r *http.Request) {
+	s.proxyCourseService(w, r, "/v1/courses/"+r.PathValue("id"))
+}
+
 func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 	s.proxyCourseService(w, r, "/v1/schedules")
 }

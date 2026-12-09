@@ -19,18 +19,15 @@
     {{if or (eq .Role "administrator") (eq .Role "dosen")}}<a class="nav-link {{if eq .Active "jadwal"}}active{{end}}" href="/jadwal"><i data-lucide="calendar-days"></i>Jadwal mata kuliah</a>{{end}}
     <a class="nav-link {{if eq .Active "laporan"}}active{{end}}" href="/laporan"><i
         data-lucide="chart-no-axes-column-increasing"></i>Laporan</a>
-    <a class="nav-link {{if eq .Active "logs"}}active{{end}}" href="/logs"><i data-lucide="scan-face"></i>Log pemindaian</a>
+    <a class="nav-link {{if eq .Active "logs"}}active{{end}}" href="/logs"><i data-lucide="clipboard-list"></i>Logs</a>
     {{if eq .Role "administrator"}}<a class="nav-link {{if eq .Active "akses"}}active{{end}}" href="/akses"><i
         data-lucide="shield-check"></i>Akses & pengguna</a>{{end}}
   </nav>
   <div class="sidebar-bottom">
     <p class="nav-caption">Preferensi</p>
     <nav class="nav-list">
-      {{if eq .Role "administrator"}}<a class="nav-link" href="/akses"><i data-lucide="settings-2"></i>Konfigurasi
-        akses</a>{{end}}
       <a class="nav-link {{if eq .Active "profil"}}active{{end}}" href="/profil" hx-boost="true" hx-target="#main-content"
         hx-select="#main-content" hx-swap="outerHTML"><i data-lucide="user-round-cog"></i>Profil saya</a>
-      <a class="nav-link" href="/#help"><i data-lucide="circle-help"></i>Pusat bantuan</a>
     </nav>
     <div class="profile">
       <a class="profile-link" href="/profil" hx-boost="true" hx-target="#main-content" hx-select="#main-content"

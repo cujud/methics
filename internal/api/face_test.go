@@ -202,6 +202,38 @@ func TestMissingFaceSubjectIsNotEnrolled(t *testing.T) {
 	}
 }
 
+func TestDeleteFaceSubjectUsesMethicsFaceContract(t *testing.T) {
+	server, closeServer := testFaceServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/subjects/241011001" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Fatal("missing service authorization")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"nim":"241011001","deleted":true}`))
+	})
+	defer closeServer()
+
+	if err := server.deleteFaceSubject(context.Background(), "241011001"); err != nil {
+		t.Fatalf("deleteFaceSubject returned error: %v", err)
+	}
+}
+
+func TestDeleteMissingFaceSubjectIsIdempotent(t *testing.T) {
+	server, closeServer := testFaceServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/subjects/241011001" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		http.Error(w, `{"detail":"Subject not found"}`, http.StatusNotFound)
+	})
+	defer closeServer()
+
+	if err := server.deleteFaceSubject(context.Background(), "241011001"); err != nil {
+		t.Fatalf("deleteFaceSubject returned error for missing face subject: %v", err)
+	}
+}
+
 func TestLegacyInvalidNIMDoesNotCallFaceService(t *testing.T) {
 	called := false
 	server, closeServer := testFaceServer(t, func(w http.ResponseWriter, r *http.Request) {

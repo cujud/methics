@@ -9,6 +9,29 @@
   <div class="summary-line"><span class="metric-icon red"><i data-lucide="shield-x"></i></span><span><strong
         id="logRejected">{{.Summary.Rejected}}</strong><small>Ditolak</small></span></div>
 </section>
+<section class="panel" style="margin-bottom:18px">
+  <div class="panel-header">
+    <div><h2 class="panel-title">Aktivitas dashboard</h2><p class="panel-caption">Hingga 200 aksi terbaru. Administrator melihat semua aksi; dosen melihat aksi akunnya sendiri.</p></div>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Pengguna</th><th>Aktivitas</th><th>Bagian</th><th>Tanggal &amp; waktu</th><th>HTTP</th></tr></thead>
+      <tbody>
+        {{range .Activities}}
+        <tr>
+          <td><div class="employee"><span class="avatar">{{initials .ActorName}}</span><span><span class="employee-name">{{.ActorName}}</span><span class="employee-mail">{{.ActorRole}}</span></span></div></td>
+          <td>{{.Action}}</td>
+          <td>{{.Resource}}</td>
+          <td><time>{{.CreatedAt.Format "02 Jan 2006 15:04:05"}}</time></td>
+          <td>{{.StatusCode}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="5">Belum ada aktivitas dashboard.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
 <div class="table-scroll">
   <table>
     <thead>

@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 const (
@@ -362,6 +365,46 @@ func (s *Server) deleteFaceSubject(ctx context.Context, nim string) error {
 	}
 	if result.NIM != nim || !result.Deleted {
 		return fmt.Errorf("%w: invalid /subjects delete response", ErrFaceService)
+	}
+	return nil
+}
+
+// DeleteFaceEnrollment removes face embeddings and enrollment audit photos
+// while retaining the student, mobile account, and attendance history.
+func (s *Server) DeleteFaceEnrollment(ctx context.Context, nim string) error {
+	nim = strings.ToUpper(strings.TrimSpace(nim))
+	if !ValidNIM(nim) {
+		return ErrInvalidNIM
+	}
+
+	var student struct {
+		ID string `bson:"_id"`
+	}
+	if err := s.db.Collection("students").FindOne(ctx, bson.M{"nim": nim}).Decode(&student); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return ErrStudentNotFound
+		}
+		return err
+	}
+	if err := s.deleteFaceSubject(ctx, nim); err != nil {
+		return err
+	}
+
+	var enrollment struct {
+		ImageKey  string   `bson:"image_key"`
+		ImageKeys []string `bson:"image_keys"`
+	}
+	err := s.db.Collection("face_images").FindOne(ctx, bson.M{"student_id": student.ID}).Decode(&enrollment)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return err
+	}
+	if err == nil {
+		for _, key := range enrollmentKeys(enrollment.ImageKey, enrollment.ImageKeys) {
+			s.deleteImage(ctx, key)
+		}
+		if _, err := s.db.Collection("face_images").DeleteOne(ctx, bson.M{"student_id": student.ID}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

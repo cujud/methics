@@ -37,8 +37,6 @@
 .crumb strong { color: var(--ink); font-weight: 600; }
 .date-pill { display: flex; align-items: center; gap: 8px; height: 35px; border: 1px solid var(--line); border-radius: 7px; padding: 0 10px; background: #fff; color: #53605a; font-size: 12px; }
 .date-pill i { width: 15px; height: 15px; }
-.notification { position: relative; }
-.notification::after { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border: 1px solid white; border-radius: 50%; background: var(--orange); content: ""; }
 .mobile-menu { display: none; }
 .role-switch { height: 35px; border: 1px solid var(--line); border-radius: 7px; background: white; padding: 0 9px; color: #53605a; font-size: 11px; }
 .integration-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
