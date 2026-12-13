@@ -4,3 +4,6 @@
 [submodule "methics-iot"]
 	path = methics-iot
 	url = https://github.com/KimbaGit/methics-iot
+[submodule "methics-mobile"]
+	path = methics-mobile
+	url = https://github.com/framm446/methics-mobile.git
