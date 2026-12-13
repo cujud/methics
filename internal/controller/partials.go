@@ -49,6 +49,7 @@ func NewPartials(server *api.Server, viewDir string) (*Partials, error) {
 func (p *Partials) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /partials/dashboard", p.dashboard)
+	mux.HandleFunc("GET /partials/device-status", p.deviceStatus)
 	mux.HandleFunc("GET /partials/kelas", p.kelas)
 	mux.HandleFunc("POST /partials/kelas", p.createClass)
 	mux.HandleFunc("DELETE /partials/kelas/{classID}", p.deleteClass)
@@ -547,6 +548,25 @@ type dashboardFragmentData struct {
 	FaceOnline             bool
 	FaceProvider           string
 	Rows                   []dashboardScanRow
+}
+
+type deviceStatusFragmentData struct {
+	DeviceOnline   bool
+	DeviceLastSeen string
+}
+
+func (p *Partials) deviceStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := principalOrError(w, r); !ok {
+		return
+	}
+	online, lastSeen, err := p.server.DeviceStatus(r.Context())
+	if err != nil {
+		http.Error(w, "Gagal membaca status perangkat.", http.StatusInternalServerError)
+		return
+	}
+	p.render(w, "device_status_fragment", deviceStatusFragmentData{
+		DeviceOnline: online, DeviceLastSeen: lastSeen,
+	})
 }
 
 func (p *Partials) dashboard(w http.ResponseWriter, r *http.Request) {

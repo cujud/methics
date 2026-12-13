@@ -197,7 +197,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	face := s.faceHealth(ctx)
-	deviceOnline := lastSeen != nil && time.Since(*lastSeen) < 2*time.Minute
+	deviceOnline := isDeviceOnline(lastSeen, time.Now())
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"summary": map[string]any{
@@ -656,14 +656,24 @@ func (s *Server) AllScanStatusCounts(ctx context.Context, role string, classes [
 	return s.aggregateStatusCounts(ctx, filter)
 }
 
-// DeviceStatus melaporkan apakah ada perangkat dengan last_seen < 2 menit
-// (scan, heartbeat, atau health) dan jam terakhirnya dalam format lokal HH:MM.
+const deviceOfflineAfter = 5 * time.Second
+
+func isDeviceOnline(lastSeen *time.Time, now time.Time) bool {
+	if lastSeen == nil {
+		return false
+	}
+	age := now.Sub(*lastSeen)
+	return age >= 0 && age < deviceOfflineAfter
+}
+
+// DeviceStatus menganggap perangkat offline lima detik setelah heartbeat atau
+// scan terakhir, dan mengembalikan jam aktivitas terakhir dalam format lokal.
 func (s *Server) DeviceStatus(ctx context.Context) (bool, string, error) {
 	lastSeen, err := s.lastDeviceSeen(ctx)
 	if err != nil {
 		return false, "", err
 	}
-	return lastSeen != nil && time.Since(*lastSeen) < 2*time.Minute, formatTime(lastSeen), nil
+	return isDeviceOnline(lastSeen, time.Now()), formatTime(lastSeen), nil
 }
 
 // FaceStatus melaporkan kesehatan layanan verifikasi wajah (online, provider).

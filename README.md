@@ -219,9 +219,10 @@ orang, ESP32 menyalakan kamera, mengambil ±4 frame selama ±2 detik, lalu
 mengirim semuanya ke `POST /api/v1/scans` (token + HMAC + jam NTP). Wajah yang
 cocok di ≥ 2 frame langsung tercatat **Hadir** di kelas mahasiswa itu; wajah
 yang tidak cocok dengan siapa pun tampil **"Wajah tidak Terdaftar"** di layar
-TFT. Tiap 15 detik ESP32 juga mengirim heartbeat ke
-`POST /api/v1/devices/ping`. Wiring, konfigurasi, urutan upload, dan
-commissioning ada di [panduan perangkat](#perangkat-firmware) §2. Kamera Wi-Fi
+TFT. ESP32 mengirim heartbeat ke Go tiap 2 detik melalui
+`POST /api/v1/devices/ping`; beranda memperbarui status perangkat tiap detik
+dan menandainya offline setelah 5 detik tanpa heartbeat. Wiring, konfigurasi,
+urutan upload, dan commissioning ada di [panduan perangkat](#perangkat-firmware) §2. Kamera Wi-Fi
 alternatif hanya untuk commissioning; pemasangan permanen memakai UART.
 
 Wi-Fi dan `DEVICE_TOKEN` untuk ESP32 disimpan di
@@ -635,7 +636,7 @@ dibatasi. Terapkan langkah-langkah hardening berikut sebelum layanan digunakan:
 | Enrollment foto API alternatif: foto tidak valid/tidak konsisten | periksa `reason`/`image_issues` dari methics-face dan ganti foto yang disebut |
 | Enrollment: wajah mirip dengan NIM lain | periksa apakah data mahasiswa benar; jika operator memastikan mereka kembar, konfirmasi retry yang ditawarkan UI |
 | Enrollment / scan: `face_service_error` | periksa `FACE_SERVICE_URL`, token, kesehatan model dan field `database` pada `/health`; lihat [kontrak API](methics-face/docs/web-service.md) dan [repository layanan](https://git.algorithmics.web.id/hutao/methics-face) |
-| Perangkat "offline" | tidak ada ping/scan dalam 2 menit; lihat [panduan perangkat](#perangkat-firmware) §8 |
+| Perangkat "offline" | tidak ada ping/scan dalam 5 detik; lihat [panduan perangkat](#perangkat-firmware) §8 |
 | Log: `image storage: PERINGATAN bucket … belum bisa diakses` | Garage tidak terjangkau dari server Go, bucket belum dibuat, atau `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` salah |
 | Kolom Foto di Log berisi `-` | penyimpanan foto nonaktif, unggah gagal (lihat log `image storage: upload … gagal`), scan dibuat sebelum `S3_*` diisi/server di-restart, atau foto sudah lewat retensi |
 | `image storage: S3 endpoint, bucket, access key, dan secret wajib diisi` | `S3_*` terisi sebagian; lengkapi semua atau kosongkan semua |
@@ -942,7 +943,7 @@ Administrator menerima semua kelas; dosen hanya `users.class_ids`. Data
 - `attendance` = seluruh roster dalam cakupan + scan **terakhir hari ini**
   per mahasiswa. Belum ada scan → `scannedAt: null`, `status: "Belum hadir"`.
 - `scannedAt` berupa RFC3339 UTC; `esp32.lastSeen` berupa jam lokal `HH:MM`
-  (kosong bila belum pernah terlihat). `esp32.online` = `last_seen` < 2 menit.
+  (kosong bila belum pernah terlihat). `esp32.online` = `last_seen` kurang dari 5 detik.
 
 ##### `GET /api/v1/classes` — staf
 
@@ -1195,7 +1196,8 @@ Firmware perangkat yang memakai kontrak ini: `devices/esp32_scanner/` (lihat `ba
 Heartbeat untuk status "Terhubung". ID dibaca dari form `device_id`, query
 `device_id`, atau header `X-Device-Id` (default `ESP32-GED-A1`). Token
 `DEVICE_TOKEN` wajib. Perangkat harus sudah terdaftar; heartbeat memperbarui
-`last_seen` tanpa membuat perangkat baru.
+`last_seen` tanpa membuat perangkat baru. Dashboard menyegarkan indikator status
+setiap detik dan menandai perangkat offline setelah 5 detik tanpa heartbeat/scan.
 
 ```json
 { "status": "ok", "device_id": "ESP32-GED-A1", "last_seen": "2026-10-21T00:15:00Z", "message": "Perangkat berhasil terhubung dan status aktif." }
@@ -1381,7 +1383,8 @@ ESP8266 ──POST /api/v1/devices/ping (bearer DEVICE_TOKEN wajib)────�
                                                                            └── MongoDB: devices.last_seen (perangkat terdaftar)
 ```
 
-Dashboard menganggap perangkat online bila `last_seen` < 2 menit.
+Dashboard menganggap perangkat online selama `last_seen` berumur kurang dari
+5 detik. Firmware Methics IoT mengirim heartbeat ke Go tiap 2 detik.
 
 ##### Enrollment wajah (admin)
 
@@ -2317,8 +2320,8 @@ langsung tidak berlaku.
 | `name` | string | nama tampilan |
 | `last_seen` | string | RFC3339 UTC; diperbarui oleh scan atau heartbeat terautentikasi |
 
-Status "online" di dashboard = ada perangkat dengan `last_seen` < **2 menit**
-yang lalu (diambil satu dokumen dengan `last_seen` terbaru).
+Status "online" di dashboard = ada perangkat dengan `last_seen` kurang dari
+**5 detik** yang lalu (diambil satu dokumen dengan `last_seen` terbaru).
 
 > Endpoint heartbeat `/api/v1/devices/ping` memerlukan `DEVICE_TOKEN` dan
 > hanya memperbarui perangkat yang sudah terdaftar. `/api/v1/health` bersifat
@@ -2519,7 +2522,8 @@ punya field baru:
 
 Ketiganya dipasang di router luar (`cmd/server/main.go`), sehingga **tidak**
 melewati session maupun CSRF browser. Dashboard menampilkan perangkat
-"Terhubung" bila ada perangkat dengan `last_seen` kurang dari **2 menit**.
+"Terhubung" bila ada perangkat dengan `last_seen` kurang dari **5 detik**;
+indikator perangkat diperbarui setiap detik.
 
 #### 2. Perangkat absensi ESP32 (`esp32_scanner` + `esp32cam_uart`)
 
@@ -2528,7 +2532,7 @@ HC-SR04 ──► ESP32 utama ──UART 460800 "ON" / "CAP"×4 / "OFF"──►
 TFT, buzzer ◄──┘   │  ◄──────── JPEG + CRC32 per frame ────────┘
                    └── Wi-Fi ──► Go  POST /api/v1/scans (1–6 frame, Bearer + HMAC)
                                      │   └─► methics-face /identify per frame → NIM/status
-                                     POST /api/v1/devices/ping (tiap 15 s)
+                                     POST /api/v1/devices/ping (tiap 2 s)
 ```
 
 Rangkaian **tidak berubah** dari versi sebelumnya; yang berubah hanya
@@ -2924,7 +2928,7 @@ dan validator backend. Koneksi masih HTTP biasa; untuk server di belakang TLS ga
 | Mode Wi-Fi: kamera restart / `Brownout detector was triggered` (log kamera) | port USB laptop lemah untuk kamera + Wi-Fi; colok MB ke charger HP 5V 2A |
 | Serial: `Gagal terhubung ke server. Kode error: -1` (ESP8266) | IP/port salah, server tidak jalan, atau Windows Firewall memblokir port 8080 |
 | HTTP `401 invalid_token` | token perangkat ≠ `DEVICE_TOKEN` |
-| Dashboard tetap "offline" | interval ping > 2 menit, atau jam server bergeser |
+| Dashboard tetap "offline" | periksa heartbeat tiap 2 detik, status HTTP ping, dan perangkat terdaftar |
 | Scan `401 invalid_signature` | jam perangkat tidak sinkron, `class_id`/`captured_at` berbeda dari yang ditandatangani, atau hash tidak dihitung atas **semua** frame berurutan |
 | Scan `400 stale_capture` | `captured_at` lebih dari 5 menit dari jam server |
 | Heartbeat/scan `403 unknown_device` | `device_id` belum terdaftar di koleksi `devices` |
@@ -3433,7 +3437,7 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 | --- | --- | --- | --- |
 | FR-DASH-01 | Menampilkan ringkasan: jumlah mahasiswa, kelas, scan terverifikasi, perlu ditinjau, template wajah | W | `[TERSEDIA]` |
 | FR-DASH-02 | Menampilkan kehadiran per kelas (hadir/total, persentase) hari ini | W | `[TERSEDIA]` |
-| FR-DASH-03 | Menampilkan status perangkat terakhir (online bila < 2 menit) | S | `[TERSEDIA]` |
+| FR-DASH-03 | Menampilkan status perangkat terakhir (offline setelah 5 detik tanpa heartbeat) | S | `[TERSEDIA]` |
 | FR-DASH-04 | Menampilkan status layanan verifikasi wajah | S | `[TERSEDIA]` |
 | FR-DASH-05 | Menampilkan riwayat scan terbaru | S | `[TERSEDIA]` (8 baris) |
 | FR-DASH-06 | Memperbarui data secara berkala tanpa reload penuh | S | `[TERSEDIA]` (15 detik) |
@@ -3569,7 +3573,7 @@ Kolom **Pri** = prioritas (W wajib, S sebaiknya, B bila memungkinkan).
 | ID | Kebutuhan | Status |
 | --- | --- | --- |
 | IF-HW-01 | Perangkat kamera mengirim gambar multi-frame via HTTP multipart ke backend (`POST /api/v1/scans`) | `[SEBAGIAN]` (firmware `esp32_scanner` + `esp32cam_uart` ada dan lolos kompilasi; belum diuji di perangkat keras) |
-| IF-HW-04 | Perangkat mengirim heartbeat HTTP berkala (< 2 menit) | `[TERSEDIA]` (ESP32 `esp32_scanner`, ESP8266) |
+| IF-HW-04 | Perangkat mengirim heartbeat HTTP berkala (tiap 2 detik; offline setelah 5 detik) | `[TERSEDIA]` (ESP32 Methics IoT) |
 | IF-HW-05 | ESP32 utama ↔ ESP32-CAM melalui UART (`ON`/`CAP`/`OFF`, JPEG + CRC32); Wi-Fi hanya commissioning | `[SEBAGIAN]` (firmware ada; commissioning perangkat keras belum dituntaskan) |
 | IF-HW-02 | `ISI:` spesifikasi minimum kamera/resolusi & pencahayaan | TBD |
 | IF-HW-03 | `ISI:` kebutuhan daya & jaringan di lokasi | TBD |

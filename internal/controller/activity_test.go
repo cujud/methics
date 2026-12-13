@@ -40,18 +40,50 @@ func TestLogsFragmentRendersDashboardActivities(t *testing.T) {
 	}
 }
 
-func TestPartialsRegistersDeleteFaceEnrollment(t *testing.T) {
+func TestPartialsRoutesRequireAuthentication(t *testing.T) {
 	partials, err := NewPartials(nil, filepath.Join("..", "..", "views"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodDelete, "/partials/mahasiswa/241011001/face-template", nil)
-	response := httptest.NewRecorder()
+	for _, methodPath := range []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodDelete, path: "/partials/mahasiswa/241011001/face-template"},
+		{method: http.MethodGet, path: "/partials/device-status"},
+	} {
+		request := httptest.NewRequest(methodPath.method, methodPath.path, nil)
+		response := httptest.NewRecorder()
+		partials.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s status = %d, want %d", methodPath.method, methodPath.path, response.Code, http.StatusUnauthorized)
+		}
+	}
+}
 
-	partials.Handler().ServeHTTP(response, request)
-
-	if response.Code != http.StatusUnauthorized {
-		t.Fatalf("DELETE face enrollment status = %d, want %d", response.Code, http.StatusUnauthorized)
+func TestDeviceStatusFragmentPollsAndShowsConnectionState(t *testing.T) {
+	partials, err := NewPartials(nil, filepath.Join("..", "..", "views"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		online bool
+		label  string
+		class  string
+	}{
+		{online: true, label: "Terhubung", class: "online"},
+		{online: false, label: "Tidak terhubung", class: "offline"},
+	} {
+		var output bytes.Buffer
+		data := deviceStatusFragmentData{DeviceOnline: test.online, DeviceLastSeen: "11:00"}
+		if err := partials.templates.ExecuteTemplate(&output, "device_status_fragment", data); err != nil {
+			t.Fatal(err)
+		}
+		for _, expected := range []string{test.label, test.class, `hx-trigger="load, every 1s"`, "/partials/device-status"} {
+			if !strings.Contains(output.String(), expected) {
+				t.Errorf("device status fragment missing %q", expected)
+			}
+		}
 	}
 }
 

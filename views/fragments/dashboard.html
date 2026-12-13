@@ -55,13 +55,7 @@
       </div>
     </div>
     <div class="dept-list">
-      <div class="dept-row">
-        <div class="dept-name"><i data-lucide="cpu"></i>Perangkat ESP32</div>
-        <div class="connection-state {{if .DeviceOnline}}online{{else}}offline{{end}}" id="deviceState">{{if
-          .DeviceOnline}}Terhubung{{else}}Tidak terhubung{{end}}</div>
-        <div class="role-note" id="deviceDetail">{{if .DeviceLastSeen}}Terakhir aktif {{.DeviceLastSeen}}{{else}}POST
-          /api/v1/scans{{end}}</div>
-      </div>
+      {{template "device_status_fragment" .}}
       <div class="dept-row">
         <div class="dept-name"><i data-lucide="brain-circuit"></i>Verifikasi Python</div>
         <div class="connection-state {{if .FaceOnline}}online{{else}}offline{{end}}" id="faceState">{{if
@@ -114,4 +108,18 @@
     </table>
   </div>
 </section>
+{{end}}
+
+{{define "device_status_fragment"}}
+<div class="dept-row" id="deviceConnection"
+     hx-get="/partials/device-status"
+     hx-trigger="load, every 1s"
+     hx-target="this"
+     hx-swap="outerHTML"
+     hx-sync="this:replace">
+  <div class="dept-name"><i data-lucide="cpu"></i>Perangkat ESP32</div>
+  <div class="connection-state {{if .DeviceOnline}}online{{else}}offline{{end}}" id="deviceState">{{if
+    .DeviceOnline}}Terhubung{{else}}Tidak terhubung{{end}}</div>
+  <div class="role-note" id="deviceDetail">{{if .DeviceLastSeen}}Terakhir aktif {{.DeviceLastSeen}}{{else}}Menunggu heartbeat perangkat{{end}}</div>
+</div>
 {{end}}

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestStaffHandlerRegistersCourseRouteOnce(t *testing.T) {
@@ -29,4 +30,29 @@ func TestStaffHandlerRegistersCourseRouteOnce(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIsDeviceOnlineUsesFiveSecondHeartbeatWindow(t *testing.T) {
+	now := time.Date(2026, time.December, 11, 3, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		lastSeen *time.Time
+		want     bool
+	}{
+		{name: "recent heartbeat", lastSeen: timePointer(now.Add(-4 * time.Second)), want: true},
+		{name: "five seconds old", lastSeen: timePointer(now.Add(-5 * time.Second)), want: false},
+		{name: "future timestamp", lastSeen: timePointer(now.Add(time.Second)), want: false},
+		{name: "never seen", lastSeen: nil, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isDeviceOnline(test.lastSeen, now); got != test.want {
+				t.Fatalf("isDeviceOnline() = %t, want %t", got, test.want)
+			}
+		})
+	}
+}
+
+func timePointer(value time.Time) *time.Time {
+	return &value
 }
