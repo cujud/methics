@@ -30,11 +30,11 @@
         <form method="post" action="/login" class="login-form">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="next" value="{{.NextURL}}">
-          <label class="field">Username<input name="username" required maxlength="120" autocomplete="username" autofocus></label>
-          <label class="field">Password<input name="password" type="password" required autocomplete="current-password"></label>
+          <label class="field">Nama pengguna<input name="username" required maxlength="120" autocomplete="username" autofocus></label>
+          <label class="field">Kata sandi<input name="password" type="password" required autocomplete="current-password"></label>
           <button class="button primary" type="submit">Masuk</button>
         </form>
-        <p class="login-foot">Mahasiswa tercatat sebagai peserta absensi dan tidak memerlukan akun aplikasi.</p>
+        <p class="login-foot">Mahasiswa masuk melalui aplikasi Methics Mobile. Halaman ini khusus administrator dan dosen.</p>
       </div>
     </section>
   </main>

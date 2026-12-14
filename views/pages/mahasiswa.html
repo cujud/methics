@@ -1,16 +1,16 @@
 {{define "content"}}
 <section class="page-heading">
-  <div><p class="eyebrow">Data akademik</p><h1>Mahasiswa</h1><p class="page-subtitle">Kelola roster kelas dan status enrollment template wajah.</p></div>
+  <div><p class="eyebrow">Data akademik</p><h1>Mahasiswa</h1><p class="page-subtitle">Kelola daftar mahasiswa dan data wajah untuk absensi.</p></div>
   {{if eq .Role "administrator"}}<button class="button primary" id="openStudentDialog" type="button"><i data-lucide="user-plus"></i>Daftarkan mahasiswa</button>{{end}}
 </section>
 <section class="student-summary" id="rosterSummary">
-  <div class="summary-line"><span class="metric-icon"><i data-lucide="graduation-cap"></i></span><span><strong id="rosterTotal">-</strong><small>Mahasiswa dalam cakupan</small></span></div>
-  <div class="summary-line"><span class="metric-icon blue"><i data-lucide="scan-face"></i></span><span><strong id="enrolledTotal">-</strong><small>Template wajah aktif</small></span></div>
+  <div class="summary-line"><span class="metric-icon"><i data-lucide="graduation-cap"></i></span><span><strong id="rosterTotal">-</strong><small>Mahasiswa</small></span></div>
+  <div class="summary-line"><span class="metric-icon blue"><i data-lucide="scan-face"></i></span><span><strong id="enrolledTotal">-</strong><small>Data wajah terdaftar</small></span></div>
   <div class="summary-line"><span class="metric-icon orange"><i data-lucide="library-big"></i></span><span><strong id="classTotal">-</strong><small>Kelas dalam cakupan</small></span></div>
 </section>
 <section class="panel">
   <div class="panel-header" style="align-items:center;padding-bottom:15px">
-    <div><h2 class="panel-title">Roster mahasiswa</h2><p class="panel-caption">Cakupan data diberikan oleh backend sesuai role.</p></div>
+    <div><h2 class="panel-title">Daftar mahasiswa</h2><p class="panel-caption">Daftar menyesuaikan kelas yang menjadi tanggung jawab akun Anda.</p></div>
     <form class="view-tools" id="studentFilters"
           hx-get="/partials/mahasiswa" hx-target="#rosterRegion" hx-swap="innerHTML"
           hx-trigger="load, every 15s, keyup changed delay:300ms, change, roster-changed from:body"
@@ -20,7 +20,7 @@
     </form>
   </div>
   <div id="rosterRegion">
-    <div class="role-note" style="padding:18px 4px">Memuat roster...</div>
+    <div class="role-note" style="padding:18px 4px">Memuat daftar mahasiswa...</div>
   </div>
 </section>
 {{if eq .Role "administrator"}}
@@ -30,7 +30,7 @@
 <dialog id="faceEnrollmentDialog" class="face-enrollment-dialog" aria-labelledby="faceEnrollmentTitle">
   <div class="dialog-head">
     <div>
-      <h2 id="faceEnrollmentTitle">Enrollment wajah</h2>
+      <h2 id="faceEnrollmentTitle">Pendaftaran data wajah</h2>
       <p id="faceEnrollmentStudent"></p>
     </div>
     <button class="icon-button" type="button" data-face-camera-close aria-label="Tutup kamera">
@@ -49,7 +49,7 @@
     <p id="faceCameraStatus" class="dialog-note" role="status" aria-live="polite">
       Izinkan akses kamera untuk memulai.
     </p>
-    <div id="faceCapturePreview" class="face-capture-preview" aria-label="Pratinjau video enrollment"></div>
+    <div id="faceCapturePreview" class="face-capture-preview" aria-label="Pratinjau video pendaftaran wajah"></div>
     <p class="dialog-note">Rekam satu video 10 detik. Tampilkan wajah sejak awal, lalu perlahan menoleh ke kiri, kanan, atas, dan bawah. Pastikan satu wajah terlihat jelas di depan kamera, cahaya dan jarak mirip kamera absensi, serta video di bawah 8 MB.</p>
   </div>
   <div class="dialog-foot face-camera-foot">
@@ -58,7 +58,7 @@
     <button class="button" id="faceCaptureButton" type="button" disabled>
       <i data-lucide="video"></i><span id="faceCaptureButtonLabel">Rekam video 10 detik</span>
     </button>
-    <button class="button primary" id="faceSubmitEnrollment" type="button" disabled>Kirim enrollment</button>
+    <button class="button primary" id="faceSubmitEnrollment" type="button" disabled>Simpan data wajah</button>
   </div>
 </dialog>
 {{end}}

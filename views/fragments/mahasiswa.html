@@ -1,22 +1,22 @@
 {{define "mahasiswa_fragment"}}
 <section class="student-summary" id="rosterSummary" hx-swap-oob="true">
   <div class="summary-line"><span class="metric-icon"><i data-lucide="graduation-cap"></i></span><span><strong
-        id="rosterTotal">{{.Total}}</strong><small>Mahasiswa dalam cakupan</small></span></div>
+        id="rosterTotal">{{.Total}}</strong><small>Mahasiswa</small></span></div>
   <div class="summary-line"><span class="metric-icon blue"><i data-lucide="scan-face"></i></span><span><strong
-        id="enrolledTotal">{{if .FaceEnrollmentAvailable}}{{.Enrolled}}{{else}}—{{end}}</strong><small>Template wajah aktif</small></span></div>
+        id="enrolledTotal">{{if .FaceEnrollmentAvailable}}{{.Enrolled}}{{else}}—{{end}}</strong><small>Data wajah terdaftar</small></span></div>
   <div class="summary-line"><span class="metric-icon orange"><i data-lucide="library-big"></i></span><span><strong
         id="classTotal">{{.ClassCount}}</strong><small>Kelas dalam cakupan</small></span></div>
 </section>
 {{if .Notice}}<div class="inline-alert success" role="status">{{.Notice}}</div>{{end}}
 {{if .Error}}<div class="inline-alert error" role="alert">{{.Error}}</div>{{end}}
-{{if not .FaceEnrollmentAvailable}}<div class="inline-alert error" role="alert">Roster dimuat, tetapi status enrollment wajah tidak tersedia. Periksa koneksi dan kecocokan FACE_SERVICE_TOKEN dengan API_TOKEN methics-face.</div>{{end}}
+{{if not .FaceEnrollmentAvailable}}<div class="inline-alert error" role="alert">Daftar mahasiswa berhasil dimuat, tetapi status data wajah belum tersedia. Coba muat ulang halaman atau hubungi administrator jika masalah berlanjut.</div>{{end}}
 <div class="table-scroll">
   <table>
     <thead>
       <tr>
         <th>Mahasiswa</th>
         <th>Kelas</th>
-        <th>Enrollment wajah</th>
+        <th>Data wajah untuk absensi</th>
         <th>Status hari ini</th>
         <th>Aksi</th>
       </tr>
@@ -30,7 +30,7 @@
                 {{.StudentNIM}}</span></span></div>
         </td>
         <td>{{.ClassName}} ({{.ClassID}})</td>
-        <td>{{if not .FaceEnrollmentKnown}}Status tidak tersedia{{else if .FaceEnrolled}}Template aktif ({{.FaceTemplates}} embedding){{else}}Belum dienrollment{{end}}</td>
+        <td>{{if not .FaceEnrollmentKnown}}Belum dapat diperiksa{{else if .FaceEnrolled}}Siap untuk absensi{{else}}Belum didaftarkan{{end}}</td>
         <td>{{.Status}}</td>
         <td>
           <div class="row-actions">
@@ -41,25 +41,25 @@
               data-student-nim="{{.StudentNIM}}"
               data-enroll-url="/partials/mahasiswa/{{.StudentNIM}}/face-template"
               title="Rekam video wajah selama 10 detik menggunakan kamera">
-              <i data-lucide="camera"></i>{{if .FaceEnrolled}}Enroll ulang{{else}}Enroll wajah{{end}}
+              <i data-lucide="camera"></i>{{if .FaceEnrolled}}Perbarui data wajah{{else}}Daftarkan wajah{{end}}
             </button>
             {{if .FaceEnrolled}}
             <button class="button danger face-enroll-button" type="button"
               hx-delete="/partials/mahasiswa/{{.StudentNIM}}/face-template"
               hx-include="#studentFilters" hx-target="#rosterRegion" hx-swap="innerHTML"
-              hx-confirm="Hapus seluruh embedding wajah NIM {{.StudentNIM}} dari semua model? Data mahasiswa dan riwayat absensi tetap dipertahankan.">
-              <i data-lucide="scan-face"></i>Hapus enrollment
+              hx-confirm="Hapus data wajah untuk NIM {{.StudentNIM}}? Data mahasiswa dan riwayat absensi tetap tersimpan.">
+              <i data-lucide="scan-face"></i>Hapus data wajah
             </button>
             {{end}}
             {{else}}
             <button class="button face-enroll-button" type="button" disabled
-              title="Status enrollment tidak dapat dipastikan">Status tidak tersedia</button>
+              title="Status data wajah belum dapat diperiksa">Belum dapat diperiksa</button>
             {{end}}
           </div>
-          {{else if not .FaceEnrollmentKnown}}<span>Status tidak tersedia</span>{{else if .FaceEnrolled}}<span>Terdaftar</span>{{else}}<span>-</span>{{end}}
+          {{else if not .FaceEnrollmentKnown}}<span>Belum dapat diperiksa</span>{{else if .FaceEnrolled}}<span>Sudah terdaftar</span>{{else}}<span>-</span>{{end}}
           {{if .FaceImageURL}}
           <a class="button" href="{{.FaceImageURL}}" target="_blank" rel="noopener"
-            title="Foto enrollment {{.StudentName}}"><i data-lucide="image"></i>Lihat foto</a>
+            title="Foto pendaftaran wajah {{.StudentName}}"><i data-lucide="image"></i>Lihat foto</a>
           {{if gt (len .FaceImageURLs) 1}}<span class="photo-links" aria-label="Foto audit lainnya">
             {{range $i, $url := .FaceImageURLs}}{{if $i}}<a href="{{$url}}" target="_blank" rel="noopener"
               title="Foto audit ke-{{inc $i}}">{{inc $i}}</a>{{end}}{{end}}</span>{{end}}
@@ -68,7 +68,7 @@
           <button class="button danger icon-only" type="button" title="Hapus mahasiswa" aria-label="Hapus {{.StudentName}}"
             hx-delete="/partials/mahasiswa/{{.StudentNIM}}" hx-include="#studentFilters" hx-target="#rosterRegion"
             hx-swap="innerHTML"
-            hx-confirm="Hapus {{.StudentName}} ({{.StudentNIM}})? Template wajah, foto, dan seluruh riwayat scan mahasiswa ini ikut dihapus dan tidak bisa dikembalikan.">
+            hx-confirm="Hapus {{.StudentName}} ({{.StudentNIM}})? Data wajah, foto, dan seluruh riwayat absensinya juga akan dihapus dan tidak dapat dikembalikan.">
             <i data-lucide="trash-2"></i></button>
           {{end}}
           </div>

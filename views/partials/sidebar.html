@@ -1,7 +1,7 @@
 {{define "sidebar"}}
 <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
   <div class="brand"><span class="brand-mark"><img src="https://proxy-assets.etherthink.xyz/algorithmics/algorithmics-light.png"
-        alt="Logo Algorithmics Face Recognation"></span><span>Algorithmics Face Recognation</span></div>
+        alt="Logo Methics"></span><span>Methics</span></div>
   <div class="workspace-label">Institusi</div>
   <div class="workspace-switch" aria-label="Institusi aktif">
     <span class="workspace-icon"><img src="https://proxy-assets.etherthink.xyz/etherthink/logo.png" alt=""
@@ -19,12 +19,12 @@
     {{if or (eq .Role "administrator") (eq .Role "dosen")}}<a class="nav-link {{if eq .Active "jadwal"}}active{{end}}" href="/jadwal"><i data-lucide="calendar-days"></i>Jadwal mata kuliah</a>{{end}}
     <a class="nav-link {{if eq .Active "laporan"}}active{{end}}" href="/laporan"><i
         data-lucide="chart-no-axes-column-increasing"></i>Laporan</a>
-    <a class="nav-link {{if eq .Active "logs"}}active{{end}}" href="/logs"><i data-lucide="clipboard-list"></i>Logs</a>
+    <a class="nav-link {{if eq .Active "logs"}}active{{end}}" href="/logs"><i data-lucide="clipboard-list"></i>Aktivitas</a>
     {{if eq .Role "administrator"}}<a class="nav-link {{if eq .Active "akses"}}active{{end}}" href="/akses"><i
         data-lucide="shield-check"></i>Akses & pengguna</a>{{end}}
   </nav>
   <div class="sidebar-bottom">
-    <p class="nav-caption">Preferensi</p>
+    <p class="nav-caption">Pengaturan akun</p>
     <nav class="nav-list">
       <a class="nav-link {{if eq .Active "profil"}}active{{end}}" href="/profil" hx-boost="true" hx-target="#main-content"
         hx-select="#main-content" hx-swap="outerHTML"><i data-lucide="user-round-cog"></i>Profil saya</a>

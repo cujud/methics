@@ -30,7 +30,7 @@ var (
 var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
 
 // DeleteStudent menghapus wajah dari methics-face, lalu data mahasiswa,
-// foto audit, riwayat scan, dan relasi kelas dari web service.
+// foto audit, riwayat pemindaian, dan relasi kelas dari layanan web.
 func (s *Server) DeleteStudent(ctx context.Context, nim string) (string, error) {
 	nim = strings.ToUpper(strings.TrimSpace(nim))
 	var student struct {
@@ -189,23 +189,23 @@ func (s *Server) DeleteLecturer(ctx context.Context, id string) error {
 func LecturerErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, ErrMissingFields):
-		return "Username, nama, dan password wajib diisi."
+		return "Nama pengguna, nama lengkap, dan kata sandi wajib diisi."
 	case errors.Is(err, ErrInvalidUsername):
-		return "Username 3–32 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung."
+		return "Nama pengguna harus berisi 3–32 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung."
 	case errors.Is(err, ErrPasswordTooShort):
-		return "Password minimal " + strconv.Itoa(store.MinPasswordLength) + " karakter."
+		return "Kata sandi harus berisi minimal " + strconv.Itoa(store.MinPasswordLength) + " karakter."
 	case errors.Is(err, ErrNoClasses):
 		return "Pilih minimal satu kelas yang diampu."
 	case errors.Is(err, ErrInvalidClass):
 		return "Kelas tidak ditemukan."
 	case errors.Is(err, ErrUsernameTaken):
-		return "Username sudah dipakai."
+		return "Nama pengguna sudah dipakai."
 	case errors.Is(err, ErrUserNotFound):
 		return "Akun tidak ditemukan."
 	case errors.Is(err, ErrNotLecturer):
 		return "Hanya akun dosen yang dapat dihapus dari halaman ini."
 	default:
-		return "Aksi gagal."
+		return "Akun dosen tidak dapat disimpan. Coba lagi."
 	}
 }
 
@@ -231,7 +231,7 @@ func (s *Server) deleteStudent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "student_not_found", "Mahasiswa tidak ditemukan.")
 	case err != nil:
 		if errors.Is(err, ErrFaceService) {
-			writeError(w, http.StatusBadGateway, "face_service_error", "Data wajah di layanan methics-face tidak dapat dihapus. Mahasiswa belum dihapus.")
+			writeError(w, http.StatusBadGateway, "face_service_error", "Data wajah belum dapat dihapus. Mahasiswa belum dihapus. Coba lagi atau hubungi administrator.")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "database_error", "Gagal menghapus mahasiswa.")
@@ -266,7 +266,7 @@ func (s *Server) createLecturer(w http.ResponseWriter, r *http.Request) {
 	var input LecturerInput
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_json", "Body JSON tidak valid.")
+		writeError(w, http.StatusBadRequest, "invalid_json", "Data yang dikirim tidak dapat dibaca.")
 		return
 	}
 	if err := s.CreateLecturer(r.Context(), input); err != nil {

@@ -5,7 +5,7 @@
   <div class="summary-line"><span class="metric-icon blue"><i data-lucide="graduation-cap"></i></span><span><strong
         id="classStudents">{{.Summary.Students}}</strong><small>Mahasiswa terdaftar</small></span></div>
   <div class="summary-line"><span class="metric-icon"><i data-lucide="scan-face"></i></span><span><strong
-        id="classEnrolled">{{.Summary.Enrolled}}</strong><small>Template wajah aktif</small></span></div>
+        id="classEnrolled">{{.Summary.Enrolled}}</strong><small>Data wajah terdaftar</small></span></div>
   <div class="summary-line"><span class="metric-icon orange"><i data-lucide="user-check"></i></span><span><strong
         id="classPresent">{{.Summary.Present}}</strong><small>Hadir hari ini</small></span></div>
 </section>
@@ -15,7 +15,7 @@
   <div class="panel-header" style="align-items:center;padding-bottom:15px">
     <div>
       <h2 class="panel-title">Daftar kelas</h2>
-      <p class="panel-caption">Cakupan kelas mengikuti role session aktif.</p>
+      <p class="panel-caption">Menampilkan kelas yang dapat Anda kelola.</p>
     </div>
     {{if or (eq .Role "administrator") (eq .Role "dosen")}}
     <form class="class-create-form" hx-post="/partials/kelas" hx-target="#kelasContent" hx-swap="innerHTML">
@@ -33,7 +33,7 @@
         <tr>
           <th>Kelas</th>
           <th>Mahasiswa</th>
-          <th>Template wajah</th>
+          <th>Wajah terdaftar</th>
           <th>Hadir hari ini</th>
           <th>Tingkat kehadiran</th>
           {{if or (eq $.Role "administrator") (eq $.Role "dosen")}}<th>Aksi</th>{{end}}
@@ -52,13 +52,13 @@
           {{if or (eq $.Role "administrator") (eq $.Role "dosen")}}
           <td><button class="button danger" type="button" hx-delete="/partials/kelas/{{.ID}}"
               hx-target="#kelasContent" hx-swap="innerHTML"
-              hx-confirm="Hapus kelas {{.ID}} ({{.Name}})? Penghapusan hanya berhasil jika tidak ada mahasiswa, perangkat, riwayat, atau akun staf lain yang masih memakai kelas ini.">
+              hx-confirm="Hapus kelas {{.ID}} ({{.Name}})? Kelas hanya dapat dihapus jika tidak ada mahasiswa, perangkat, jadwal, atau dosen yang masih menggunakannya.">
               <i data-lucide="trash-2"></i>Hapus</button></td>
           {{end}}
         </tr>
         {{else}}
         <tr>
-          <td colspan="{{if or (eq $.Role "administrator") (eq $.Role "dosen")}}6{{else}}5{{end}}">Belum ada kelas dalam cakupan.</td>
+          <td colspan="{{if or (eq $.Role "administrator") (eq $.Role "dosen")}}6{{else}}5{{end}}">Belum ada kelas yang dapat ditampilkan.</td>
         </tr>
         {{end}}
       </tbody>

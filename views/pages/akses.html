@@ -1,29 +1,29 @@
 {{define "content"}}
 <section class="page-heading">
-  <div><p class="eyebrow">Administrasi sistem</p><h1>Akses & pengguna</h1><p class="page-subtitle">Cakupan role dan izin yang divalidasi backend.</p></div>
+  <div><p class="eyebrow">Administrasi</p><h1>Akses & pengguna</h1><p class="page-subtitle">Atur akun dosen dan lihat fitur yang dapat digunakan setiap jenis akun.</p></div>
 </section>
 <section class="access-cards">
-  <article class="access-card"><div class="access-card-top"><strong>Administrator</strong><span class="role-label">Akses tertinggi</span></div><p>Mengelola roster mahasiswa, kelas, enrollment wajah, dan konfigurasi.</p><div class="scope"><i data-lucide="globe-2"></i>Semua kelas dan data</div></article>
-  <article class="access-card"><div class="access-card-top"><strong>Dosen</strong><span class="role-label blue">Pengajar</span></div><p>Melihat roster dan absensi kelas yang ditugaskan.</p><div class="scope"><i data-lucide="book-open-check"></i>{{.RoleClasses}}</div></article>
-  <article class="access-card"><div class="access-card-top"><strong>Mahasiswa</strong><span class="role-label orange">Tanpa login</span></div><p>Terdaftar sebagai data akademik dan melakukan absensi melalui scan wajah.</p><div class="scope"><i data-lucide="scan-face"></i>Tidak memiliki akses aplikasi</div></article>
+  <article class="access-card"><div class="access-card-top"><strong>Administrator</strong><span class="role-label">Akses penuh</span></div><p>Mengelola mahasiswa, kelas, data wajah, jadwal, dan akun dosen.</p><div class="scope"><i data-lucide="globe-2"></i>Semua kelas</div></article>
+  <article class="access-card"><div class="access-card-top"><strong>Dosen</strong><span class="role-label blue">Pengajar</span></div><p>Melihat mahasiswa dan absensi dari kelas yang diampu.</p><div class="scope"><i data-lucide="book-open-check"></i>{{.RoleClasses}}</div></article>
+  <article class="access-card"><div class="access-card-top"><strong>Mahasiswa</strong><span class="role-label orange">Aplikasi mahasiswa</span></div><p>Masuk ke aplikasi untuk melihat jadwal, data diri, dan riwayat absensi.</p><div class="scope"><i data-lucide="scan-face"></i>Absensi dengan QR dan foto wajah</div></article>
 </section>
 <section class="panel">
-  <div class="panel-header" style="padding-bottom:14px"><div><h2 class="panel-title">Akun staf</h2><p class="panel-caption">Buat akun dosen dan tentukan kelas yang diampu. Akun administrator dikelola lewat konfigurasi server.</p></div></div>
+  <div class="panel-header" style="padding-bottom:14px"><div><h2 class="panel-title">Akun dosen</h2><p class="panel-caption">Buat akun dosen dan pilih kelas yang diampu. Akun administrator dikelola oleh pengelola sistem.</p></div></div>
   <div id="staffRegion" hx-get="/partials/akses/staff" hx-trigger="load" hx-swap="innerHTML">
     <div class="role-note" style="padding:18px 4px">Memuat akun staf...</div>
   </div>
 </section>
 <section class="panel">
-  <div class="panel-header" style="padding-bottom:14px"><div><h2 class="panel-title">Matriks hak akses</h2><p class="panel-caption">Mahasiswa tidak memiliki kredensial atau akses langsung ke aplikasi.</p></div><span class="connection-state">Session staf aktif</span></div>
-  <div class="table-scroll"><table><thead><tr><th>Fitur</th><th>Administrator</th><th>Dosen</th><th>Mahasiswa tanpa akun</th></tr></thead><tbody>
+  <div class="panel-header" style="padding-bottom:14px"><div><h2 class="panel-title">Hak akses tiap akun</h2><p class="panel-caption">Mahasiswa menggunakan aplikasi mobile; tabel ini menjelaskan akses ke dashboard staf.</p></div><span class="connection-state">Akun staf aktif</span></div>
+  <div class="table-scroll"><table><thead><tr><th>Fitur dashboard staf</th><th>Administrator</th><th>Dosen</th><th>Mahasiswa</th></tr></thead><tbody>
     <tr><td>Lihat ringkasan institusi</td><td><span class="permission yes"><i data-lucide="check"></i>Penuh</span></td><td><span class="permission yes"><i data-lucide="check"></i>Kelas tugas</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak ada akses</span></td></tr>
-    <tr><td>Lihat roster mahasiswa</td><td><span class="permission yes"><i data-lucide="check"></i>Semua kelas</span></td><td><span class="permission yes"><i data-lucide="check"></i>Kelas tugas</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak ada akses</span></td></tr>
+    <tr><td>Lihat daftar mahasiswa</td><td><span class="permission yes"><i data-lucide="check"></i>Semua kelas</span></td><td><span class="permission yes"><i data-lucide="check"></i>Kelas yang diampu</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak ada akses</span></td></tr>
     <tr><td>Daftarkan mahasiswa</td><td><span class="permission yes"><i data-lucide="check"></i>Diizinkan</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td></tr>
     <tr><td>Hapus mahasiswa (beserta data wajah & riwayat)</td><td><span class="permission yes"><i data-lucide="check"></i>Diizinkan</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td></tr>
     <tr><td>Buat & hapus akun dosen</td><td><span class="permission yes"><i data-lucide="check"></i>Diizinkan</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td></tr>
-    <tr><td>Enrollment template wajah</td><td><span class="permission yes"><i data-lucide="check"></i>Diizinkan</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td></tr>
-    <tr><td>Absensi melalui perangkat</td><td><span class="permission no"><i data-lucide="minus"></i>Scan ESP32</span></td><td><span class="permission no"><i data-lucide="minus"></i>Scan ESP32</span></td><td><span class="permission yes"><i data-lucide="check"></i>Scan wajah</span></td></tr>
+    <tr><td>Daftarkan data wajah mahasiswa</td><td><span class="permission yes"><i data-lucide="check"></i>Diizinkan</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td></tr>
+    <tr><td>Absensi</td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td><td><span class="permission no"><i data-lucide="minus"></i>Tidak</span></td><td><span class="permission yes"><i data-lucide="check"></i>QR dan wajah</span></td></tr>
   </tbody></table></div>
-  <div class="table-foot"><span>Role aktif berasal dari session staf.</span><span>API `/api/v1`</span></div>
+  <div class="table-foot"><span>Hak akses dashboard staf dibatasi sesuai jenis akun.</span></div>
 </section>
 {{end}}

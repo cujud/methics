@@ -18,9 +18,9 @@ func TestDescribeActivity(t *testing.T) {
 		{http.MethodDelete, "/api/v1/courses/course-if204", "Mata kuliah", "Menghapus mata kuliah"},
 		{http.MethodPut, "/api/v1/schedules/abc", "Jadwal", "Memperbarui jadwal"},
 		{http.MethodPost, "/partials/profil", "Profil", "Memperbarui profil"},
-		{http.MethodPost, "/partials/mahasiswa/123/face-template", "Template wajah", "Merekam template wajah"},
-		{http.MethodDelete, "/partials/mahasiswa/123/face-template", "Template wajah", "Menghapus template wajah"},
-		{http.MethodPost, "/api/v1/schedules/abc/reschedule", "Jadwal", "Menjadwalkan ulang jadwal"},
+		{http.MethodPost, "/partials/mahasiswa/123/face-template", "Data wajah", "Mendaftarkan data wajah"},
+		{http.MethodDelete, "/partials/mahasiswa/123/face-template", "Data wajah", "Menghapus data wajah"},
+		{http.MethodPost, "/api/v1/schedules/abc/reschedule", "Jadwal", "Mengubah tanggal pertemuan"},
 		{http.MethodDelete, "/api/v1/students/123/mobile-account", "Akun mahasiswa", "Menonaktifkan akun mahasiswa"},
 	}
 

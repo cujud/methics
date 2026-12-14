@@ -173,7 +173,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	attendance, err := s.dashboardAttendance(ctx, user)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Gagal memuat roster mahasiswa.")
+		writeError(w, http.StatusInternalServerError, "database_error", "Daftar mahasiswa tidak dapat dimuat.")
 		return
 	}
 	students, err := s.countStudents(ctx, user)
@@ -183,7 +183,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	verified, review, err := s.countScans(ctx, user)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Gagal menghitung hasil scan.")
+		writeError(w, http.StatusInternalServerError, "database_error", "Gagal menghitung hasil pemindaian.")
 		return
 	}
 	templates, err := s.countTemplates(ctx, user)
@@ -257,12 +257,12 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request) {
 	}
 	statuses, err := s.scanStatusCounts(ctx, user)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Gagal menghitung status scan.")
+		writeError(w, http.StatusInternalServerError, "database_error", "Gagal menghitung status pemindaian.")
 		return
 	}
 	events, err := s.recentEvents(ctx, user)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database_error", "Gagal memuat riwayat scan.")
+		writeError(w, http.StatusInternalServerError, "database_error", "Gagal memuat riwayat pemindaian.")
 		return
 	}
 	students, err := s.countStudents(ctx, user)
@@ -1303,23 +1303,23 @@ func (s *Server) createStudent(w http.ResponseWriter, r *http.Request) {
 		MobilePassword string `json:"mobilePassword"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_json", "Body JSON tidak valid.")
+		writeError(w, http.StatusBadRequest, "invalid_json", "Data yang dikirim tidak dapat dibaca.")
 		return
 	}
 	id, err := s.CreateStudent(r.Context(), input.Name, input.NIM, input.ClassID, input.MobilePassword)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrMissingFields):
-			writeError(w, http.StatusBadRequest, "missing_fields", "name, nim, dan classId wajib diisi.")
+			writeError(w, http.StatusBadRequest, "missing_fields", "Nama, NIM, dan kelas wajib diisi.")
 		case errors.Is(err, ErrInvalidNIM):
-			writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip.")
+			writeError(w, http.StatusBadRequest, "invalid_nim", "NIM harus berisi 1–20 karakter berupa huruf, angka, titik, garis bawah, atau tanda hubung.")
 		case errors.Is(err, ErrStudentExists):
 			writeError(w, http.StatusConflict, "student_exists", "NIM sudah terdaftar atau data tidak valid.")
 		case errors.Is(err, ErrInvalidClass):
 			writeError(w, http.StatusBadRequest, "invalid_class", "Kelas tidak ditemukan.")
 		case errors.Is(err, store.ErrInvalidMobilePassword):
 			writeError(w, http.StatusBadRequest, "invalid_password", fmt.Sprintf(
-				"Password mobile harus minimal %d karakter dan maksimal %d byte.", store.MinPasswordLength, store.MaxPasswordLength))
+				"Kata sandi aplikasi harus berisi minimal %d karakter.", store.MinPasswordLength))
 		default:
 			writeError(w, http.StatusInternalServerError, "database_error", "Gagal menyimpan mahasiswa.")
 		}
@@ -1335,7 +1335,7 @@ func (s *Server) createStudent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) enrollFace(w http.ResponseWriter, r *http.Request) {
 	user, ok := principalFromRequest(r)
 	if !ok || user.role != "administrator" {
-		writeError(w, http.StatusForbidden, "forbidden", "Hanya administrator yang dapat memulai enrollment wajah.")
+		writeError(w, http.StatusForbidden, "forbidden", "Hanya administrator yang dapat mendaftarkan data wajah.")
 		return
 	}
 	nim := strings.ToUpper(strings.TrimSpace(r.PathValue("nim")))
@@ -1385,9 +1385,9 @@ func (s *Server) deleteFaceEnrollment(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrInvalidNIM):
 			writeError(w, http.StatusBadRequest, "invalid_nim", "NIM tidak valid.")
 		case errors.Is(err, ErrFaceService):
-			writeError(w, http.StatusBadGateway, "face_service_error", "Template wajah gagal dihapus dari layanan methics-face. Data mahasiswa tetap tersimpan.")
+			writeError(w, http.StatusBadGateway, "face_service_error", "Data wajah belum dapat dihapus. Data mahasiswa tetap tersimpan. Coba lagi atau hubungi administrator.")
 		default:
-			writeError(w, http.StatusInternalServerError, "delete_enrollment_error", "Gagal menghapus data enrollment wajah.")
+			writeError(w, http.StatusInternalServerError, "delete_enrollment_error", "Data wajah tidak dapat dihapus. Coba lagi.")
 		}
 		return
 	}
@@ -1406,27 +1406,27 @@ func EnrollErrorMessage(err error, detail map[string]any) string {
 	case errors.Is(err, ErrStudentNotFound):
 		return "Mahasiswa tidak ditemukan."
 	case errors.Is(err, ErrInvalidNIM):
-		return "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip."
+		return "NIM harus berisi 1–20 karakter berupa huruf, angka, titik, garis bawah, atau tanda hubung."
 	case errors.Is(err, ErrInvalidTwinConfirm):
-		return "NIM kembaran tidak valid atau sama dengan NIM mahasiswa ini."
+		return "NIM mahasiswa pembanding tidak valid atau sama dengan NIM yang dipilih."
 	case errors.Is(err, ErrTooManyPhotos):
-		return fmt.Sprintf("Maksimal %d foto per enrollment.", MaxEnrollPhotos)
+		return fmt.Sprintf("Pilih paling banyak %d foto untuk pendaftaran wajah.", MaxEnrollPhotos)
 	case errors.Is(err, ErrInvalidVideo):
-		return "Video tidak dapat dibaca. Rekam ulang menggunakan format WebM atau MP4."
+		return "Video tidak dapat dibuka. Rekam ulang menggunakan kamera pada halaman ini."
 	case errors.Is(err, ErrVideoTooLarge):
-		return "Ukuran video melebihi 8 MB. Rekam ulang dengan kualitas lebih rendah."
+		return "Ukuran video melebihi 8 MB. Rekam ulang dengan kualitas kamera lebih rendah."
 	case errors.Is(err, ErrInvalidImage):
-		return "Gambar tidak dapat dibaca" + photo + "; unggah foto JPEG/PNG yang valid."
+		return "Foto tidak dapat dibuka" + photo + ". Pilih foto JPG atau PNG yang lain."
 	case errors.Is(err, ErrNoFace):
-		return "Tidak ada wajah yang terdeteksi" + photo + ". Pastikan wajah terlihat jelas dan terang pada foto atau rekaman."
+		return "Wajah belum terlihat jelas" + photo + ". Pastikan wajah berada di depan kamera dengan pencahayaan cukup."
 	case errors.Is(err, ErrInconsistentFaces):
-		return "Wajah" + photo + " tidak konsisten. Pastikan semua foto atau rekaman menampilkan mahasiswa yang sama."
+		return "Wajah pada rekaman" + photo + " terlihat berbeda. Pastikan hanya mahasiswa yang sama yang terekam."
 	case errors.Is(err, ErrFaceAlreadyEnrolled):
 		conflict, _ := detail["conflictNim"].(string)
 		if conflict == "" {
-			return "Wajah mirip dengan mahasiswa yang sudah terdaftar. Periksa data atau konfirmasi jika mahasiswa ini kembar."
+			return "Wajah ini mirip dengan mahasiswa yang sudah terdaftar. Periksa data, atau lanjutkan jika keduanya saudara kembar."
 		}
-		return fmt.Sprintf("Wajah%s mirip dengan mahasiswa NIM %s. Jika mereka kembar, lakukan konfirmasi pendaftaran.", photo, conflict)
+		return fmt.Sprintf("Wajah%s mirip dengan mahasiswa NIM %s. Jika keduanya saudara kembar, lanjutkan konfirmasi.", photo, conflict)
 	case errors.Is(err, ErrFaceRegistrationFailed):
 		reason, _ := detail["reason"].(string)
 		switch reason {
@@ -1437,16 +1437,13 @@ func EnrollErrorMessage(err error, detail map[string]any) string {
 		case "inconsistent_identity":
 			return "Rekam ulang dan pastikan orang yang sama terlihat sepanjang video."
 		case "twin_not_found":
-			return "NIM kembaran belum terdaftar. Daftarkan mahasiswa tersebut terlebih dahulu."
+			return "NIM mahasiswa pembanding belum terdaftar. Daftarkan mahasiswa tersebut terlebih dahulu."
 		}
-		if message, ok := detail["detail"].(string); ok && message != "" {
-			return message
-		}
-		return "Pendaftaran wajah gagal. Pastikan wajah jelas dan coba lagi."
+		return "Data wajah belum dapat disimpan. Pastikan wajah terlihat jelas dan coba lagi."
 	case errors.Is(err, ErrFaceService):
-		return "Face Service gagal memproses enrollment" + photo + ". Coba lagi; jika berulang, periksa log Go dan Python."
+		return "Pemeriksaan wajah sedang bermasalah" + photo + ". Data belum disimpan. Coba lagi beberapa saat atau hubungi administrator."
 	}
-	return "Enrollment gagal."
+	return "Data wajah belum berhasil disimpan. Coba lagi."
 }
 
 // devicePing: GET|POST /api/v1/devices/ping (heartbeat). ID dari form, query,

@@ -4,7 +4,7 @@
     <div class="metric-top"><span>Mahasiswa terdaftar</span><span class="metric-icon"><i
           data-lucide="graduation-cap"></i></span></div>
     <div class="metric-value" id="totalStudents">{{.Students}}</div>
-    <div class="metric-foot"><span id="faceTemplateNote">{{if .FaceTemplatesAvailable}}{{.FaceTemplates}} template wajah aktif{{else}}Status template tidak tersedia{{end}}</span></div>
+    <div class="metric-foot"><span id="faceTemplateNote">{{if .FaceTemplatesAvailable}}{{.FaceTemplates}} data wajah terdaftar{{else}}Data wajah belum dapat dimuat{{end}}</span></div>
   </article>
   <article class="metric">
     <div class="metric-top"><span>Kelas aktif</span><span class="metric-icon blue"><i
@@ -13,16 +13,16 @@
     <div class="metric-foot"><span>{{if .ClassCodes}}{{.ClassCodes}}{{else}}Belum ada kelas{{end}}</span></div>
   </article>
   <article class="metric">
-    <div class="metric-top"><span>Scan terverifikasi</span><span class="metric-icon"><i
+    <div class="metric-top"><span>Absensi tercatat</span><span class="metric-icon"><i
           data-lucide="scan-face"></i></span></div>
     <div class="metric-value" id="verifiedScans">{{.Verified}}</div>
     <div class="metric-foot"><span class="trend">Hari ini</span></div>
   </article>
   <article class="metric">
-    <div class="metric-top"><span>Perlu ditinjau</span><span class="metric-icon orange"><i
+    <div class="metric-top"><span>Perlu diperiksa</span><span class="metric-icon orange"><i
           data-lucide="scan-search"></i></span></div>
     <div class="metric-value" id="reviewScans">{{.Review}}</div>
-    <div class="metric-foot"><span>Scan yang perlu pemeriksaan</span></div>
+    <div class="metric-foot"><span>Pemindaian yang perlu diperiksa</span></div>
   </article>
 </section>
 <section class="dashboard-grid" aria-label="Kehadiran per kelas">
@@ -41,7 +41,7 @@
         <div class="dept-track"><span style="width:{{.AttendanceRate}}%"></span></div>
       </div>
       {{else}}
-      <div class="role-note">Belum ada kelas dalam cakupan.</div>
+      <div class="role-note">Belum ada kelas untuk ditampilkan.</div>
       {{end}}
     </div>
     <div class="dept-footer"><span>Total hadir</span><strong id="attendanceTotal">{{.PresentTotal}} /
@@ -51,16 +51,16 @@
     <div class="panel-header">
       <div>
         <h2 class="panel-title">Koneksi perangkat</h2>
-        <p class="panel-caption">Status penerimaan dan layanan verifikasi</p>
+        <p class="panel-caption">Koneksi alat absensi dan pemeriksaan wajah</p>
       </div>
     </div>
     <div class="dept-list">
       {{template "device_status_fragment" .}}
       <div class="dept-row">
-        <div class="dept-name"><i data-lucide="brain-circuit"></i>Verifikasi Python</div>
+        <div class="dept-name"><i data-lucide="brain-circuit"></i>Pemeriksaan wajah</div>
         <div class="connection-state {{if .FaceOnline}}online{{else}}offline{{end}}" id="faceState">{{if
           .FaceOnline}}Terhubung{{else}}Tidak terhubung{{end}}</div>
-        <div class="role-note" id="faceDetail">{{if .FaceProvider}}{{.FaceProvider}}{{else}}Service internal{{end}}
+        <div class="role-note" id="faceDetail">Memastikan wajah sesuai dengan data mahasiswa.
         </div>
       </div>
     </div>
@@ -69,9 +69,9 @@
 <section class="panel activity" id="attendance">
   <div class="panel-header">
     <div>
-      <h2 class="panel-title">Scan terbaru</h2>
-      <p class="panel-caption">Data dibatasi sesuai role session aktif.</p>
-    </div><a class="button" href="/mahasiswa">Roster mahasiswa<i data-lucide="arrow-right"></i></a>
+      <h2 class="panel-title">Pemindaian terbaru</h2>
+      <p class="panel-caption">Menampilkan data dari kelas yang menjadi tanggung jawab akun Anda.</p>
+    </div><a class="button" href="/mahasiswa">Daftar mahasiswa<i data-lucide="arrow-right"></i></a>
   </div>
   <div class="table-scroll">
     <table>
@@ -79,8 +79,8 @@
         <tr>
           <th>Mahasiswa</th>
           <th>Kelas</th>
-          <th>Waktu scan</th>
-          <th>Verifikasi wajah</th>
+          <th>Waktu pemindaian</th>
+          <th>Pemeriksaan wajah</th>
           <th>Status</th>
           <th>Perangkat</th>
         </tr>
@@ -101,7 +101,7 @@
         </tr>
         {{else}}
         <tr>
-          <td colspan="6">Belum ada data absensi.</td>
+          <td colspan="6">Belum ada pemindaian absensi.</td>
         </tr>
         {{end}}
       </tbody>
@@ -120,6 +120,6 @@
   <div class="dept-name"><i data-lucide="cpu"></i>Perangkat ESP32</div>
   <div class="connection-state {{if .DeviceOnline}}online{{else}}offline{{end}}" id="deviceState">{{if
     .DeviceOnline}}Terhubung{{else}}Tidak terhubung{{end}}</div>
-  <div class="role-note" id="deviceDetail">{{if .DeviceLastSeen}}Terakhir aktif {{.DeviceLastSeen}}{{else}}Menunggu heartbeat perangkat{{end}}</div>
+  <div class="role-note" id="deviceDetail">{{if .DeviceLastSeen}}Terakhir terhubung {{.DeviceLastSeen}}{{else}}Menunggu alat terhubung{{end}}</div>
 </div>
 {{end}}

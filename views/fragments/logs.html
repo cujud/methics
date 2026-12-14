@@ -1,21 +1,21 @@
 {{define "logs_fragment"}}
-<section class="student-summary wide" id="logsSummary" hx-swap-oob="true" aria-label="Ringkasan log pemindaian">
+<section class="student-summary wide" id="logsSummary" hx-swap-oob="true" aria-label="Ringkasan aktivitas pemindaian">
   <div class="summary-line"><span class="metric-icon"><i data-lucide="scan-face"></i></span><span><strong
         id="logTotal">{{.Summary.Total}}</strong><small>Total pemindaian</small></span></div>
   <div class="summary-line"><span class="metric-icon"><i data-lucide="circle-check-big"></i></span><span><strong
-        id="logVerified">{{.Summary.Verified}}</strong><small>Terverifikasi</small></span></div>
+        id="logVerified">{{.Summary.Verified}}</strong><small>Absensi tercatat</small></span></div>
   <div class="summary-line"><span class="metric-icon orange"><i data-lucide="scan-search"></i></span><span><strong
-        id="logReview">{{.Summary.Review}}</strong><small>Perlu ditinjau</small></span></div>
+        id="logReview">{{.Summary.Review}}</strong><small>Perlu diperiksa</small></span></div>
   <div class="summary-line"><span class="metric-icon red"><i data-lucide="shield-x"></i></span><span><strong
         id="logRejected">{{.Summary.Rejected}}</strong><small>Ditolak</small></span></div>
 </section>
 <section class="panel" style="margin-bottom:18px">
   <div class="panel-header">
-    <div><h2 class="panel-title">Aktivitas dashboard</h2><p class="panel-caption">Hingga 200 aksi terbaru. Administrator melihat semua aksi; dosen melihat aksi akunnya sendiri.</p></div>
+    <div><h2 class="panel-title">Perubahan di dashboard</h2><p class="panel-caption">Hingga 200 kegiatan terbaru. Administrator melihat semua kegiatan; dosen melihat kegiatan akunnya sendiri.</p></div>
   </div>
   <div class="table-scroll">
     <table>
-      <thead><tr><th>Pengguna</th><th>Aktivitas</th><th>Bagian</th><th>Tanggal &amp; waktu</th><th>HTTP</th></tr></thead>
+      <thead><tr><th>Pengguna</th><th>Kegiatan</th><th>Menu</th><th>Tanggal &amp; waktu</th><th>Hasil</th></tr></thead>
       <tbody>
         {{range .Activities}}
         <tr>
@@ -23,7 +23,7 @@
           <td>{{.Action}}</td>
           <td>{{.Resource}}</td>
           <td><time>{{.CreatedAt.Format "02 Jan 2006 15:04:05"}}</time></td>
-          <td>{{.StatusCode}}</td>
+          <td>{{if lt .StatusCode 400}}Berhasil{{else}}Perlu diperiksa{{end}}</td>
         </tr>
         {{else}}
         <tr><td colspan="5">Belum ada aktivitas dashboard.</td></tr>
@@ -40,7 +40,7 @@
         <th>Kelas</th>
         <th>Tanggal &amp; waktu</th>
         <th>Status</th>
-        <th>Keyakinan</th>
+        <th>Kecocokan wajah</th>
         <th>Perangkat</th>
         <th>Catatan</th>
         <th>Foto</th>
@@ -59,12 +59,12 @@
         <td><span class="status {{statusClass .Status}}">{{if .Status}}{{.Status}}{{else}}-{{end}}</span></td>
         <td>{{confidence .Confidence}}</td>
         <td>{{if .DeviceID}}{{.DeviceID}}{{else}}-{{end}}{{if eq .Source "qr"}} · QR{{end}}</td>
-        <td>{{if .ReviewReason}}{{.ReviewReason}}{{else}}-{{end}}</td>
+        <td>{{reviewReason .ReviewReason}}</td>
         <td>{{if .ImageURL}}<a href="{{.ImageURL}}" target="_blank" rel="noopener">Lihat</a>{{else}}-{{end}}</td>
       </tr>
       {{else}}
       <tr>
-        <td colspan="8">{{if $.EmptyText}}{{$.EmptyText}}{{else}}Belum ada log pemindaian.{{end}}</td>
+        <td colspan="8">{{if $.EmptyText}}{{$.EmptyText}}{{else}}Belum ada riwayat pemindaian.{{end}}</td>
       </tr>
       {{end}}
     </tbody>

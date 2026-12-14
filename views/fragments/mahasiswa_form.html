@@ -3,7 +3,7 @@
   <div class="dialog-head">
     <div>
       <h2 id="studentDialogTitle">Daftarkan mahasiswa</h2>
-      <p>Password ini langsung mengaktifkan login mobile. Template wajah didaftarkan terpisah.</p>
+      <p>Kata sandi ini digunakan mahasiswa untuk masuk ke aplikasi. Data wajah dapat ditambahkan setelah mahasiswa disimpan.</p>
     </div><button class="icon-button" type="button" id="closeStudentDialog" aria-label="Tutup"><i
         data-lucide="x"></i></button>
   </div>
@@ -15,7 +15,7 @@
     <label class="field">NIM<input name="nim" required minlength="1" maxlength="20" pattern="[A-Za-z0-9._-]{1,20}" autocapitalize="characters" spellcheck="false"
         title="1-20 karakter: huruf, angka, titik, garis bawah, atau strip" placeholder="D121211001"
         value="{{.NIM}}"></label>
-    <label class="field">Password awal mobile<input name="mobilePassword" type="password" required minlength="12"
+    <label class="field">Kata sandi awal aplikasi<input name="mobilePassword" type="password" required minlength="12"
         maxlength="72" autocomplete="new-password" placeholder="Minimal 12 karakter"></label>
     <label class="field">Kelas<select name="classId" required>
         <option value="">Pilih kelas</option>

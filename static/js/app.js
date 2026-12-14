@@ -82,14 +82,14 @@ function stopFaceCamera() {
 
 function faceCameraErrorMessage(error) {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-    return 'Browser tidak mengizinkan kamera pada alamat ini. Pastikan memakai HTTPS dengan sertifikat valid (localhost hanya untuk perangkat lokal).';
+    return 'Kamera hanya dapat digunakan pada halaman yang aman. Buka dashboard melalui alamat HTTPS.';
   }
   const policy = document.permissionsPolicy || document.featurePolicy;
   if (policy?.allowsFeature && !policy.allowsFeature('camera')) {
-    return 'Kebijakan Permissions-Policy pada server atau proxy memblokir kamera untuk website ini.';
+    return 'Pengaturan situs saat ini memblokir akses kamera. Hubungi administrator.';
   }
   if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
-    return 'Izin kamera ditolak atau diblokir. Izinkan kamera untuk origin website ini pada pengaturan browser, lalu periksa juga izin kamera di sistem operasi.';
+    return 'Izin kamera belum diberikan. Izinkan akses kamera di pengaturan browser atau perangkat, lalu coba lagi.';
   }
   if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError') {
     return 'Tidak ditemukan kamera yang dapat digunakan pada perangkat ini.';
@@ -103,7 +103,7 @@ function faceCameraErrorMessage(error) {
 async function startFaceCamera(deviceId = '', generation = faceCameraGeneration) {
   const video = faceCameraVideo;
   if (!video || !navigator.mediaDevices?.getUserMedia) {
-    throw new Error('Kamera tidak tersedia. Buka halaman melalui HTTPS atau localhost dan gunakan browser yang mendukung kamera.');
+    throw new Error('Kamera tidak tersedia. Buka dashboard melalui alamat HTTPS dan gunakan browser versi terbaru.');
   }
   const videoConstraints = {
     width: { ideal: 1280 },
@@ -156,7 +156,7 @@ async function openFaceEnrollment(button) {
   const nim = button.dataset.studentNim;
   const enrollURL = button.dataset.enrollUrl;
   if (!faceCameraDialog || !enrollURL) {
-    toast('Kontrol kamera enrollment tidak tersedia. Muat ulang halaman dan coba lagi.', true);
+    toast('Kamera belum siap digunakan. Muat ulang halaman lalu coba lagi.', true);
     return;
   }
   const generation = ++faceCameraGeneration;
@@ -165,8 +165,8 @@ async function openFaceEnrollment(button) {
   faceCameraEnrollURL = enrollURL;
   document.querySelector('#faceEnrollmentStudent').textContent = `Mahasiswa NIM ${nim}`;
   faceCameraSelect.disabled = true;
-  faceCameraSelect.replaceChildren(new Option('Memuat kamera...', ''));
-  faceCameraStatus.textContent = 'Meminta izin akses kamera...';
+  faceCameraSelect.replaceChildren(new Option('Mencari kamera...', ''));
+  faceCameraStatus.textContent = 'Meminta izin kamera...';
   faceCameraDialog.showModal();
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     const message = faceCameraErrorMessage(new Error('secure context unavailable'));
@@ -177,7 +177,7 @@ async function openFaceEnrollment(button) {
 
   const policy = document.permissionsPolicy || document.featurePolicy;
   if (policy?.allowsFeature && !policy.allowsFeature('camera')) {
-    const message = 'Kebijakan Permissions-Policy pada server atau proxy memblokir kamera untuk website ini.';
+    const message = 'Pengaturan situs saat ini memblokir akses kamera. Hubungi administrator.';
     faceCameraStatus.textContent = message;
     toast(message, true);
     return;
@@ -188,7 +188,7 @@ async function openFaceEnrollment(button) {
     if (!started || generation !== faceCameraGeneration) return;
     await loadFaceCameraOptions();
     if (generation !== faceCameraGeneration) return;
-    faceCameraStatus.textContent = 'Kamera siap. Rekam video 10 detik dengan gerakan pose perlahan.';
+    faceCameraStatus.textContent = 'Kamera siap. Rekam video 10 detik sambil menggerakkan kepala perlahan.';
   } catch (error) {
     if (generation !== faceCameraGeneration) return;
     const message = faceCameraErrorMessage(error);
@@ -206,10 +206,10 @@ async function captureFacePreview(generation) {
   canvas.width = Math.round(faceCameraVideo.videoWidth * scale);
   canvas.height = Math.round(faceCameraVideo.videoHeight * scale);
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('Browser gagal menyiapkan pratinjau kamera.');
+  if (!context) throw new Error('Pratinjau kamera tidak dapat disiapkan.');
   context.drawImage(faceCameraVideo, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
-  if (!blob || blob.size > 512 * 1024) throw new Error('Foto preview kamera gagal diproses.');
+  if (!blob || blob.size > 512 * 1024) throw new Error('Pratinjau kamera gagal diproses.');
   if (generation !== faceCameraGeneration || !faceCameraDialog?.open) {
     throw new Error('Perekaman dibatalkan.');
   }
@@ -223,9 +223,9 @@ function showFacePreview(file) {
   preview.dataset.previewUrl = url;
   const image = document.createElement('img');
   image.src = url;
-  image.alt = 'Cuplikan video enrollment';
+  image.alt = 'Pratinjau pendaftaran wajah';
   const label = document.createElement('span');
-  label.textContent = 'Cuplikan video';
+  label.textContent = 'Pratinjau wajah';
   preview.append(image, label);
   faceCapturePreview.replaceChildren(preview);
 }
@@ -237,7 +237,7 @@ async function recordFaceVideo() {
     return;
   }
   if (!window.MediaRecorder) {
-    faceCameraStatus.textContent = 'Browser ini tidak mendukung perekaman video. Gunakan browser terbaru.';
+    faceCameraStatus.textContent = 'Browser ini belum mendukung perekaman video. Gunakan browser versi terbaru.';
     return;
   }
 
@@ -250,7 +250,7 @@ async function recordFaceVideo() {
     const preview = await captureFacePreview(generation);
     const supportedTypes = ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
     const mimeType = supportedTypes.find((type) => MediaRecorder.isTypeSupported(type));
-    if (!mimeType) throw new Error('Browser tidak mendukung format video WebM atau MP4.');
+    if (!mimeType) throw new Error('Browser tidak dapat merekam video. Gunakan browser versi terbaru.');
 
     const recorder = new MediaRecorder(faceCameraStream, { mimeType, videoBitsPerSecond: 1000000 });
     faceMediaRecorder = recorder;
@@ -285,12 +285,12 @@ async function recordFaceVideo() {
           type: blob.type || mimeType,
           lastModified: Date.now(),
         });
-        faceCameraStatus.textContent = 'Video 10 detik siap dikirim. Pastikan wajah terlihat sejak awal rekaman.';
+        faceCameraStatus.textContent = 'Video siap disimpan. Pastikan wajah terlihat sejak awal rekaman.';
       }
       updateFaceCameraControls();
     });
     recorder.start(250);
-    faceCameraStatus.textContent = 'Merekam 10 detik. Hadapkan wajah ke kamera, lalu perlahan ubah pose.';
+    faceCameraStatus.textContent = 'Merekam 10 detik. Hadapkan wajah ke kamera, lalu gerakkan kepala perlahan.';
     faceRecordingTimer = window.setTimeout(() => {
       if (recorder.state === 'recording') recorder.stop();
     }, 10000);
@@ -329,9 +329,9 @@ function refreshStudentRoster(filters, rosterRegion, markerHeader) {
       if (matchesRequest(event)) finish(resolve);
     };
     const onError = (event) => {
-      if (matchesRequest(event)) finish(reject, new Error('Roster request failed'));
+      if (matchesRequest(event)) finish(reject, new Error('Daftar mahasiswa tidak dapat diperbarui.'));
     };
-    const timer = window.setTimeout(() => finish(reject, new Error('Roster request timed out')), 30000);
+    const timer = window.setTimeout(() => finish(reject, new Error('Pembaruan daftar mahasiswa terlalu lama. Coba lagi.')), 30000);
     cleanup = () => {
       window.clearTimeout(timer);
       document.body.removeEventListener('htmx:afterSettle', onSettle);
@@ -360,7 +360,7 @@ async function submitFaceEnrollment() {
   const filters = document.querySelector('#studentFilters');
   const rosterRegion = document.querySelector('#rosterRegion');
   if (!filters || !rosterRegion || !window.htmx) {
-    toast('Roster tidak tersedia. Muat ulang halaman sebelum mengirim enrollment.', true);
+    toast('Daftar mahasiswa tidak tersedia. Muat ulang halaman sebelum mendaftarkan wajah.', true);
     return;
   }
 
@@ -385,7 +385,7 @@ async function submitFaceEnrollment() {
   };
   faceEnrollmentPending = true;
   updateFaceCameraControls();
-  faceCameraStatus.textContent = `Mengirim video enrollment untuk NIM ${faceCameraNim}...`;
+  faceCameraStatus.textContent = `Menyimpan data wajah untuk NIM ${faceCameraNim}...`;
   try {
     let response = await sendEnrollment();
     if (response.status === 401) {
@@ -397,9 +397,9 @@ async function submitFaceEnrollment() {
     if (
       triggers.toast?.possibleDuplicate &&
       conflictNim &&
-      window.confirm(`methics-face mendeteksi wajah mirip dengan NIM ${conflictNim}. Apakah Anda memastikan mahasiswa ini kembar dan merupakan orang yang berbeda?`)
+      window.confirm(`Wajah ini mirip dengan mahasiswa NIM ${conflictNim}. Apakah keduanya saudara kembar dan orang yang berbeda?`)
     ) {
-      faceCameraStatus.textContent = `Mengonfirmasi pendaftaran kembar dengan NIM ${conflictNim}...`;
+      faceCameraStatus.textContent = `Memastikan data wajah mahasiswa NIM ${conflictNim}...`;
       response = await sendEnrollment(conflictNim);
       if (response.status === 401) {
         window.location.assign('/login');
@@ -408,7 +408,7 @@ async function submitFaceEnrollment() {
       triggers = dispatchResponseTriggers(response);
     }
     if (!response.ok) {
-      throw new Error(`Server menolak enrollment (HTTP ${response.status}).`);
+      throw new Error('Data wajah tidak berhasil disimpan. Periksa koneksi lalu coba lagi.');
     }
 
     const enrollmentError = Boolean(triggers.toast?.error);
@@ -417,16 +417,16 @@ async function submitFaceEnrollment() {
     } catch {
       if (!enrollmentError) {
         faceCameraDialog.close();
-        toast('Enrollment sudah dikirim, tetapi roster gagal diperbarui. Muat ulang halaman untuk memastikan statusnya.', true);
+        toast('Data wajah tersimpan, tetapi daftar mahasiswa belum diperbarui. Muat ulang halaman untuk melihat status terbaru.', true);
         return;
       }
     }
 
     if (!enrollmentError) faceCameraDialog.close();
-    else faceCameraStatus.textContent = 'Enrollment gagal. Periksa notifikasi, lalu rekam ulang atau kirim kembali.';
+    else faceCameraStatus.textContent = 'Data wajah belum berhasil disimpan. Periksa pesan di halaman, lalu coba lagi.';
   } catch (error) {
-    const message = error.message || 'Koneksi terputus saat mengirim enrollment.';
-    faceCameraStatus.textContent = `${message} Video tetap tersimpan; Anda dapat mencoba kembali.`;
+    const message = error.message || 'Koneksi terputus saat menyimpan data wajah.';
+    faceCameraStatus.textContent = `${message} Video tetap tersedia; Anda dapat mencoba kembali.`;
     toast(message, true);
   } finally {
     faceEnrollmentPending = false;
@@ -507,7 +507,7 @@ document.body.addEventListener('student-created', async (event) => {
   studentCreationRefreshPending = true;
   if (!filters || !rosterRegion || !dialog || !window.htmx) {
     studentCreationRefreshPending = false;
-    toast('Mahasiswa tersimpan, tetapi roster tidak dapat dimuat ulang. Muat ulang halaman sebelum enrollment.', true);
+    toast('Mahasiswa tersimpan, tetapi daftar belum dapat diperbarui. Muat ulang halaman sebelum mendaftarkan wajah.', true);
     if (studentDialogGeneration === dialogGeneration && dialog?.open) dialog.close();
     return;
   }
@@ -533,10 +533,10 @@ document.body.addEventListener('student-created', async (event) => {
     const onError = (errorEvent) => {
       if (errorEvent.detail?.target === rosterRegion &&
           errorEvent.detail?.requestConfig?.headers?.[refreshHeader] === 'true') {
-        finish(reject, new Error('Roster request failed'));
+        finish(reject, new Error('Daftar mahasiswa tidak dapat diperbarui.'));
       }
     };
-    const timer = window.setTimeout(() => finish(reject, new Error('Roster request timed out')), 30000);
+    const timer = window.setTimeout(() => finish(reject, new Error('Pembaruan daftar mahasiswa terlalu lama. Coba lagi.')), 30000);
     cleanup = () => {
       window.clearTimeout(timer);
       document.body.removeEventListener('htmx:afterSettle', onSettle);
@@ -567,7 +567,7 @@ document.body.addEventListener('student-created', async (event) => {
   } catch {
     studentCreationRefreshPending = false;
     if (studentDialogGeneration === dialogGeneration && dialog.open) dialog.close();
-    toast('Mahasiswa tersimpan, tetapi roster gagal dimuat ulang. Muat ulang halaman untuk memastikan mahasiswa tampil sebelum enrollment.', true);
+    toast('Mahasiswa tersimpan, tetapi daftar belum dapat diperbarui. Muat ulang halaman untuk memastikan datanya muncul sebelum mendaftarkan wajah.', true);
   }
 });
 document.body.addEventListener('student-dialog-close', () => {
@@ -602,7 +602,7 @@ function initializeFaceEnrollmentControls() {
     try {
       const started = await startFaceCamera(faceCameraSelect.value, generation);
       if (!started || generation !== faceCameraGeneration) return;
-      faceCameraStatus.textContent = 'Kamera siap. Rekam video 10 detik dengan gerakan pose perlahan.';
+      faceCameraStatus.textContent = 'Kamera siap. Rekam video 10 detik sambil menggerakkan kepala perlahan.';
     } catch (error) {
       if (generation !== faceCameraGeneration) return;
       const message = error.message || 'Kamera yang dipilih gagal dibuka.';
@@ -616,7 +616,7 @@ function initializeFaceEnrollmentControls() {
   });
   faceUndoCapture.addEventListener('click', () => {
     clearFaceCaptures();
-    faceCameraStatus.textContent = 'Rekaman dihapus. Anda dapat merekam ulang video enrollment.';
+    faceCameraStatus.textContent = 'Rekaman dihapus. Anda dapat merekam ulang video.';
     updateFaceCameraControls();
   });
   faceSubmitEnrollment.addEventListener('click', submitFaceEnrollment);

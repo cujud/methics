@@ -19,7 +19,7 @@ async function request(path, options = {}) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(payload?.error?.message || `Permintaan gagal (${response.status}).`);
+    throw new Error(payload?.error?.message || 'Permintaan tidak berhasil. Periksa koneksi lalu coba lagi.');
   }
   return payload;
 }
@@ -48,7 +48,7 @@ function rescheduleForm(schedule, rows) {
   const details = document.createElement('details');
   details.className = 'schedule-reschedule';
   const summary = document.createElement('summary');
-  summary.textContent = 'Tunda pertemuan';
+  summary.textContent = 'Ubah tanggal pertemuan';
   const fields = document.createElement('div');
   fields.className = 'schedule-reschedule-fields';
   const originalDate = document.createElement('input');
@@ -66,7 +66,7 @@ function rescheduleForm(schedule, rows) {
   const submit = document.createElement('button');
   submit.className = 'button';
   submit.type = 'button';
-  submit.textContent = 'Simpan penundaan';
+  submit.textContent = 'Simpan tanggal baru';
   submit.addEventListener('click', async () => {
     submit.disabled = true;
     try {
@@ -78,11 +78,11 @@ function rescheduleForm(schedule, rows) {
           reason: reason.value.trim(),
         }),
       });
-      toast('Pertemuan berhasil dijadwalkan ulang.');
+      toast('Tanggal pertemuan berhasil diubah.');
       await loadSchedules(rows);
       details.open = false;
     } catch (error) {
-      toast(error.message || 'Pertemuan gagal dijadwalkan ulang.', true);
+      toast(error.message || 'Tanggal pertemuan tidak dapat diubah. Coba lagi.', true);
     } finally {
       submit.disabled = false;
     }
@@ -133,7 +133,7 @@ function scheduleRow(schedule, rows) {
       toast('Jadwal dinonaktifkan.');
       await loadSchedules(rows);
     } catch (error) {
-      toast(error.message || 'Jadwal gagal dinonaktifkan.', true);
+      toast(error.message || 'Jadwal tidak dapat dinonaktifkan. Coba lagi.', true);
       remove.disabled = false;
     }
   });
@@ -173,7 +173,7 @@ function courseCatalogRow(course, rows, courseSelect) {
       }
       toast('Mata kuliah berhasil dihapus.');
     } catch (error) {
-      toast(error.message || 'Mata kuliah gagal dihapus.', true);
+      toast(error.message || 'Mata kuliah tidak dapat dihapus. Coba lagi.', true);
       remove.disabled = false;
     }
   });
@@ -202,7 +202,7 @@ async function loadSchedules(rows) {
     const failed = document.createElement('tr');
     const cell = document.createElement('td');
     cell.colSpan = 6;
-    cell.textContent = error.message || 'Jadwal gagal dimuat.';
+    cell.textContent = error.message || 'Jadwal tidak dapat dimuat. Periksa koneksi lalu coba lagi.';
     failed.append(cell);
     rows.append(failed);
   }
@@ -245,19 +245,19 @@ async function loadPageData(form, rows, status, activeSemesterStatus) {
       if (activeSemesterName) activeSemesterName.value = semester.semester;
       if (activeSemesterStart) activeSemesterStart.value = semester.startDate;
       if (activeSemesterEnd) activeSemesterEnd.value = semester.endDate;
-      activeSemesterStatus.textContent = `Semester aktif: ${semester.semester} (${semester.startDate} – ${semester.endDate}). Pastikan label semester pada jadwal sama persis.`;
+      activeSemesterStatus.textContent = `Semester aktif: ${semester.semester} (${semester.startDate} – ${semester.endDate}). Pastikan nama semester pada jadwal sama.`;
     } else {
-      activeSemesterStatus.textContent = 'Semester aktif belum diatur. Admin perlu mengisinya agar jadwal dapat ditampilkan di mobile.';
+      activeSemesterStatus.textContent = 'Semester aktif belum diatur. Hubungi administrator agar jadwal dapat ditampilkan di aplikasi mahasiswa.';
     }
     const lecturerInput = form.querySelector('#scheduleLecturer');
     if (document.body.dataset.role === 'dosen') {
       lecturerInput.value = document.body.dataset.userName || '';
       lecturerInput.readOnly = true;
     }
-    status.textContent = 'Setiap mahasiswa terdaftar di kelas akan melihat jadwal mata kuliah kelas tersebut.';
+    status.textContent = 'Mahasiswa dapat melihat jadwal mata kuliah sesuai kelasnya di aplikasi.';
     await loadSchedules(rows);
   } catch (error) {
-    status.textContent = error.message || 'Data jadwal gagal dimuat.';
+    status.textContent = error.message || 'Data jadwal tidak dapat dimuat. Periksa koneksi lalu coba lagi.';
     toast(status.textContent, true);
   }
 }
@@ -287,7 +287,7 @@ function bindFormHandlers(form, rows, activeSemesterForm, activeSemesterStatus, 
       courseCatalogStatus.textContent = `Mata kuliah ${course.name} (${course.code}) berhasil ditambahkan.`;
       toast('Mata kuliah berhasil ditambahkan.');
     } catch (error) {
-      courseCatalogStatus.textContent = error.message || 'Mata kuliah gagal ditambahkan.';
+      courseCatalogStatus.textContent = error.message || 'Mata kuliah tidak dapat ditambahkan. Periksa isian lalu coba lagi.';
       toast(courseCatalogStatus.textContent, true);
     } finally {
       submit.disabled = false;
@@ -309,10 +309,10 @@ function bindFormHandlers(form, rows, activeSemesterForm, activeSemesterStatus, 
         }),
       });
       form.querySelector('#scheduleSemester').value = semester.semester;
-      activeSemesterStatus.textContent = `Semester aktif: ${semester.semester} (${semester.startDate} – ${semester.endDate}). Pastikan label semester pada jadwal sama persis.`;
+      activeSemesterStatus.textContent = `Semester aktif: ${semester.semester} (${semester.startDate} – ${semester.endDate}). Pastikan nama semester pada jadwal sama.`;
       toast('Semester aktif berhasil disimpan.');
     } catch (error) {
-      toast(error.message || 'Semester aktif gagal disimpan.', true);
+      toast(error.message || 'Semester aktif tidak dapat disimpan. Periksa tanggal lalu coba lagi.', true);
     } finally {
       submit.disabled = false;
     }
@@ -341,7 +341,7 @@ function bindFormHandlers(form, rows, activeSemesterForm, activeSemesterStatus, 
       toast('Jadwal mata kuliah berhasil dibuat.');
       await loadSchedules(rows);
     } catch (error) {
-      toast(error.message || 'Jadwal gagal disimpan.', true);
+      toast(error.message || 'Jadwal tidak dapat disimpan. Periksa isian lalu coba lagi.', true);
     } finally {
       submit.disabled = false;
     }

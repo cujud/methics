@@ -34,13 +34,13 @@ func (auth *Auth) LoginPage(w http.ResponseWriter, r *http.Request) {
 func (auth *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
-		auth.web.LoginPage(w, r, "Username atau password tidak valid.", "/")
+		auth.web.LoginPage(w, r, "Nama pengguna atau kata sandi tidak valid.", "/")
 		return
 	}
 	user, err := auth.database.AuthenticateUser(r.Context(), r.FormValue("username"), r.FormValue("password"))
 	if err != nil {
 		if errors.Is(err, store.ErrInvalidCredentials) {
-			auth.web.LoginPage(w, r, "Username atau password tidak valid.", safeNext(r.FormValue("next")))
+			auth.web.LoginPage(w, r, "Nama pengguna atau kata sandi tidak valid.", safeNext(r.FormValue("next")))
 			return
 		}
 		http.Error(w, "Login sementara tidak tersedia.", http.StatusInternalServerError)

@@ -13,7 +13,7 @@
       <p class="profile-meta">
         {{if eq .Profile.Role "administrator"}}<span class="role-label">Administrator</span>{{else}}<span
           class="role-label blue">Dosen</span>{{end}}
-        <span>@{{.Profile.Username}}</span>
+        <span>Nama pengguna: {{.Profile.Username}}</span>
         {{if .Profile.NIDN}}<span>NIDN {{.Profile.NIDN}}</span>{{end}}
       </p>
       <p class="profile-classes"><i data-lucide="book-open-check"></i>{{.Classes}}</p>
@@ -25,14 +25,13 @@
             .Profile.PhotoURL}}Ganti foto{{else}}Unggah foto{{end}}</span></button>
         {{if .Profile.PhotoURL}}
         <button class="button danger" type="button" hx-delete="/partials/profil/photo" hx-target="#profileRegion"
-          hx-swap="innerHTML" hx-confirm="Hapus foto profil? Foto juga dihapus dari penyimpanan S3.">
+          hx-swap="innerHTML" hx-confirm="Hapus foto profil dari akun Anda?">
           <i data-lucide="trash-2"></i>Hapus foto</button>
         {{end}}
       </div>
-      <p class="profile-hint">JPG, PNG, atau WebP. Foto dipotong persegi dan diperkecil ke 512×512 di browser sebelum
-        diunggah (maks. 2 MB); metadata seperti lokasi ikut terbuang.</p>
+      <p class="profile-hint">Pilih foto JPG, PNG, atau WebP. Foto akan dipotong persegi dan disesuaikan ukurannya sebelum disimpan (maks. 2 MB). Informasi lokasi pada foto tidak ikut disimpan.</p>
       {{else}}
-      <p class="profile-hint">Unggah foto belum tersedia: penyimpanan foto (S3) belum dikonfigurasi di server.</p>
+      <p class="profile-hint">Fitur unggah foto belum tersedia. Silakan hubungi administrator.</p>
       {{end}}
     </div>
   </div>
@@ -42,7 +41,7 @@
   <section class="panel profile-section" aria-labelledby="profileFormTitle">
     <div class="panel-header"><div>
         <h2 class="panel-title" id="profileFormTitle">Data diri</h2>
-        <p class="panel-caption">Ditampilkan di dashboard dan daftar akun staf.</p>
+        <p class="panel-caption">Nama dan informasi ini akan terlihat di dashboard.</p>
       </div></div>
     <form class="profile-form" hx-post="/partials/profil" hx-target="#profileRegion" hx-swap="innerHTML">
       {{if .Details.Notice}}<div class="inline-alert success" role="status">{{.Details.Notice}}</div>{{end}}
@@ -56,31 +55,31 @@
       <label class="field">Nomor HP<input name="phone" type="tel" maxlength="20" value="{{.Form.Phone}}"
           placeholder="08xxxxxxxxxx (opsional)" autocomplete="tel"></label>
       <div class="profile-readonly">
-        <span>Username <strong>{{.Profile.Username}}</strong></span>
+        <span>Nama pengguna <strong>{{.Profile.Username}}</strong></span>
         <span>Kelas diampu <strong>{{.Classes}}</strong></span>
       </div>
-      <p class="profile-hint">Username, role, dan kelas yang diampu diatur administrator.</p>
+      <p class="profile-hint">Nama pengguna, jenis akun, dan kelas yang diampu hanya dapat diubah administrator.</p>
       <button class="button primary" type="submit"><i data-lucide="save"></i>Simpan profil</button>
     </form>
   </section>
 
   <section class="panel profile-section" aria-labelledby="passwordFormTitle">
     <div class="panel-header"><div>
-        <h2 class="panel-title" id="passwordFormTitle">Ganti password</h2>
-        <p class="panel-caption">Minimal {{.MinPassword}} karakter.</p>
+        <h2 class="panel-title" id="passwordFormTitle">Ganti kata sandi</h2>
+        <p class="panel-caption">Gunakan minimal {{.MinPassword}} karakter.</p>
       </div></div>
     <form class="profile-form" hx-post="/partials/profil/password" hx-target="#profileRegion" hx-swap="innerHTML"
       autocomplete="off">
       {{if .Password.Notice}}<div class="inline-alert success" role="status">{{.Password.Notice}}</div>{{end}}
       {{if .Password.Error}}<div class="inline-alert error" role="alert">{{.Password.Error}}</div>{{end}}
       <input type="text" name="username" value="{{.Profile.Username}}" autocomplete="username" hidden>
-      <label class="field">Password lama<input name="currentPassword" type="password" required
+      <label class="field">Kata sandi lama<input name="currentPassword" type="password" required
           autocomplete="current-password"></label>
-      <label class="field">Password baru<input name="newPassword" type="password" required
+      <label class="field">Kata sandi baru<input name="newPassword" type="password" required
           minlength="{{.MinPassword}}" autocomplete="new-password"></label>
-      <label class="field">Ulangi password baru<input name="confirmPassword" type="password" required
+      <label class="field">Ulangi kata sandi baru<input name="confirmPassword" type="password" required
           minlength="{{.MinPassword}}" autocomplete="new-password"></label>
-      <button class="button primary" type="submit"><i data-lucide="key-round"></i>Ganti password</button>
+      <button class="button primary" type="submit"><i data-lucide="key-round"></i>Ganti kata sandi</button>
     </form>
   </section>
 </div>

@@ -3,14 +3,14 @@
   <div>
     <p class="eyebrow">Akademik</p>
     <h1>Jadwal mata kuliah</h1>
-    <p class="page-subtitle">Atur jadwal rutin kelas dan tunda pertemuan tanpa mengubah jadwal minggu berikutnya.</p>
+    <p class="page-subtitle">Atur jadwal rutin kelas atau ubah tanggal satu pertemuan tanpa mengubah jadwal berikutnya.</p>
   </div>
 </section>
 <section class="panel course-schedule-panel">
   <div class="panel-header">
     <div>
       <h2 class="panel-title">Semester aktif</h2>
-      <p class="panel-caption">Mobile hanya menampilkan jadwal yang nama semesternya cocok dan tanggalnya berada dalam rentang ini.</p>
+      <p class="panel-caption">Aplikasi mahasiswa menampilkan jadwal yang sesuai dengan semester dan rentang tanggal ini.</p>
     </div>
   </div>
   {{if eq .Role "administrator"}}
@@ -49,7 +49,7 @@
   <div class="panel-header">
     <div>
       <h2 class="panel-title">Buat jadwal rutin</h2>
-      <p class="panel-caption">Mahasiswa terdaftar di kelas akan melihat mata kuliah yang dijadwalkan untuk kelasnya.</p>
+      <p class="panel-caption">Mahasiswa akan melihat jadwal mata kuliah sesuai kelasnya di aplikasi.</p>
     </div>
   </div>
   <form id="courseScheduleForm" class="course-schedule-form">
@@ -63,7 +63,7 @@
     <label class="field">Selesai<input name="endTime" type="time" value="09:00" required></label>
     <label class="field">Ruang<input name="room" maxlength="120" placeholder="Contoh: Lab 1" required></label>
     <label class="field">Semester<input name="semester" id="scheduleSemester" maxlength="40" placeholder="Contoh: Ganjil 2026/2027" required></label>
-    <label class="field">Perangkat QR<input name="deviceId" maxlength="64" placeholder="Opsional, contoh: ESP32-QR-A1"></label>
+    <label class="field">Alat pemindai QR (opsional)<input name="deviceId" maxlength="64" placeholder="Contoh: ESP32-QR-A1"></label>
     <label class="field lecturer-field">Nama dosen<input name="lecturer" id="scheduleLecturer" maxlength="120" required></label>
     <div class="course-schedule-submit"><button class="button primary" type="submit"><i data-lucide="plus"></i>Simpan jadwal</button></div>
   </form>
@@ -72,13 +72,13 @@
 <section class="panel course-schedule-panel">
   <div class="panel-header">
     <div>
-      <h2 class="panel-title">Jadwal aktif</h2>
-      <p class="panel-caption">Menunda satu pertemuan hanya mengubah tanggal pertemuan tersebut.</p>
+      <h2 class="panel-title">Jadwal berjalan</h2>
+      <p class="panel-caption">Mengubah tanggal hanya berlaku untuk pertemuan yang dipilih.</p>
     </div>
   </div>
   <div class="table-scroll">
     <table>
-      <thead><tr><th>Mata kuliah</th><th>Kelas</th><th>Jadwal rutin</th><th>Ruang / perangkat</th><th>Dosen</th><th>Aksi</th></tr></thead>
+      <thead><tr><th>Mata kuliah</th><th>Kelas</th><th>Jadwal rutin</th><th>Ruang / alat pemindai</th><th>Dosen</th><th>Aksi</th></tr></thead>
       <tbody id="courseScheduleRows"><tr><td colspan="6">Memuat jadwal...</td></tr></tbody>
     </table>
   </div>

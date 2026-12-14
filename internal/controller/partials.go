@@ -32,10 +32,11 @@ func NewPartials(server *api.Server, viewDir string) (*Partials, error) {
 		return nil, err
 	}
 	funcs := template.FuncMap{
-		"initials":    initials,
-		"statusClass": statusClass,
-		"confidence":  formatConfidence,
-		"inc":         func(i int) int { return i + 1 },
+		"initials":     initials,
+		"statusClass":  statusClass,
+		"confidence":   formatConfidence,
+		"reviewReason": reviewReasonLabel,
+		"inc":          func(i int) int { return i + 1 },
 	}
 	templates, err := template.New("fragments").Funcs(funcs).ParseFiles(files...)
 	if err != nil {
@@ -257,12 +258,12 @@ func (p *Partials) laporan(w http.ResponseWriter, r *http.Request) {
 	}
 	statuses, err := p.server.ScanStatusCounts(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
-		http.Error(w, "Gagal menghitung status scan.", http.StatusInternalServerError)
+		http.Error(w, "Gagal menghitung status pemindaian.", http.StatusInternalServerError)
 		return
 	}
 	events, err := p.server.RecentEvents(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
-		http.Error(w, "Gagal memuat riwayat scan.", http.StatusInternalServerError)
+		http.Error(w, "Gagal memuat riwayat pemindaian.", http.StatusInternalServerError)
 		return
 	}
 	students, err := p.server.StudentCount(ctx, principal.Role, principal.ClassIDs)
@@ -369,7 +370,7 @@ func (p *Partials) mahasiswaRoster(ctx context.Context, principal security.Princ
 		if filtering {
 			data.EmptyText = "Tidak ada mahasiswa yang cocok."
 		} else {
-			data.EmptyText = "Belum ada mahasiswa dalam cakupan."
+			data.EmptyText = "Belum ada mahasiswa untuk ditampilkan."
 		}
 	}
 	return data, nil
@@ -382,7 +383,7 @@ func (p *Partials) mahasiswa(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := p.mahasiswaRoster(r.Context(), principal, r.URL.Query().Get("q"), r.URL.Query().Get("class"), "", "")
 	if err != nil {
-		http.Error(w, "Gagal memuat roster mahasiswa.", http.StatusInternalServerError)
+		http.Error(w, "Daftar mahasiswa tidak dapat dimuat.", http.StatusInternalServerError)
 		return
 	}
 	p.render(w, "mahasiswa_fragment", data)
@@ -441,11 +442,11 @@ func (p *Partials) createStudent(w http.ResponseWriter, r *http.Request) {
 		message := "Mahasiswa gagal disimpan."
 		switch {
 		case errors.Is(err, api.ErrMissingFields):
-			message = "Nama, NIM, kelas, dan password mobile wajib diisi."
+			message = "Nama, NIM, kelas, dan kata sandi aplikasi wajib diisi."
 		case errors.Is(err, api.ErrInvalidNIM):
-			message = "NIM harus 1-20 karakter: huruf, angka, titik, garis bawah, atau strip."
+			message = "NIM harus berisi 1–20 karakter berupa huruf, angka, titik, garis bawah, atau tanda hubung."
 		case errors.Is(err, store.ErrInvalidMobilePassword):
-			message = "Password mobile harus minimal 12 karakter dan maksimal 72 byte."
+			message = "Kata sandi aplikasi harus berisi minimal 12 karakter."
 		case errors.Is(err, api.ErrStudentExists):
 			message = "NIM sudah terdaftar."
 		case errors.Is(err, api.ErrInvalidClass):
@@ -466,7 +467,7 @@ func (p *Partials) createStudent(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("HX-Trigger-After-Swap", string(trigger))
 	p.studentForm(w, r, principal, studentFormData{
-		Notice: "Mahasiswa berhasil disimpan. Menyiapkan roster sebelum enrollment...",
+		Notice: "Mahasiswa berhasil disimpan. Memuat daftar mahasiswa...",
 	})
 }
 
@@ -476,7 +477,7 @@ func (p *Partials) enrollFace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if principal.Role != "administrator" {
-		http.Error(w, "Hanya administrator yang dapat memulai enrollment wajah.", http.StatusForbidden)
+		http.Error(w, "Hanya administrator yang dapat mendaftarkan data wajah.", http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()
@@ -494,7 +495,7 @@ func (p *Partials) enrollFace(w http.ResponseWriter, r *http.Request) {
 		possibleDuplicate = status == "possible_duplicate"
 		conflictNIM, _ = result["conflictNim"].(string)
 	} else {
-		notice = fmt.Sprintf("Template wajah untuk %s berhasil diproses dari video.", nim)
+		notice = fmt.Sprintf("Data wajah untuk NIM %s berhasil disimpan.", nim)
 	}
 
 	toastMessage := notice
@@ -516,7 +517,7 @@ func (p *Partials) enrollFace(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := p.mahasiswaRoster(ctx, principal, r.FormValue("q"), r.FormValue("class"), notice, errMessage)
 	if err != nil {
-		http.Error(w, "Gagal memuat roster mahasiswa.", http.StatusInternalServerError)
+		http.Error(w, "Daftar mahasiswa tidak dapat dimuat.", http.StatusInternalServerError)
 		return
 	}
 	p.render(w, "mahasiswa_fragment", data)
@@ -587,12 +588,12 @@ func (p *Partials) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	statuses, err := p.server.ScanStatusCounts(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
-		http.Error(w, "Gagal menghitung hasil scan.", http.StatusInternalServerError)
+		http.Error(w, "Gagal menghitung hasil pemindaian.", http.StatusInternalServerError)
 		return
 	}
 	events, err := p.server.RecentEvents(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
-		http.Error(w, "Gagal memuat riwayat scan.", http.StatusInternalServerError)
+		http.Error(w, "Gagal memuat riwayat pemindaian.", http.StatusInternalServerError)
 		return
 	}
 	deviceOnline, deviceLastSeen, err := p.server.DeviceStatus(ctx)
@@ -631,9 +632,9 @@ func (p *Partials) dashboard(w http.ResponseWriter, r *http.Request) {
 		scannedAt := event.ScannedAt
 		verification := "Tidak terverifikasi"
 		if event.FaceVerified {
-			verification = "Terverifikasi"
+			verification = "Wajah dikenali"
 		} else if event.Status == "Perlu ditinjau" {
-			verification = "Perlu ditinjau"
+			verification = "Perlu diperiksa"
 		}
 		data.Rows = append(data.Rows, dashboardScanRow{
 			StudentName: event.StudentName, StudentNIM: event.StudentNIM, ClassID: event.ClassID,
@@ -666,9 +667,9 @@ func clock(value *string) string {
 func verificationLabel(entry api.RosterEntry) string {
 	switch {
 	case entry.FaceVerified:
-		return "Terverifikasi"
+		return "Wajah dikenali"
 	case entry.FaceEnrolled:
-		return "Terdaftar"
+		return "Data wajah tersedia"
 	default:
 		return "Belum terdaftar"
 	}
@@ -706,7 +707,30 @@ func formatConfidence(value float64) string {
 	if value == 0 {
 		return "-"
 	}
-	return fmt.Sprintf("%.3f", value)
+	return fmt.Sprintf("%.1f%%", value*100)
+}
+
+func reviewReasonLabel(reason string) string {
+	switch reason {
+	case "":
+		return "-"
+	case "attendance_already_exists":
+		return "Absensi untuk pertemuan ini sudah tercatat."
+	case "face_no_match":
+		return "Wajah belum dikenali."
+	case "schedule_unavailable":
+		return "Jadwal untuk alat ini tidak tersedia."
+	case "student_not_registered":
+		return "Mahasiswa belum terdaftar."
+	case "student_class_mismatch":
+		return "Mahasiswa tidak terdaftar di kelas ini."
+	case "no_candidate_in_class":
+		return "Wajah belum cocok dengan mahasiswa di kelas ini."
+	case "secondary_verification_required":
+		return "Perlu pemeriksaan lebih lanjut."
+	default:
+		return "Perlu pemeriksaan lebih lanjut."
+	}
 }
 
 type logsFragmentData struct {
@@ -735,13 +759,13 @@ func (p *Partials) logs(w http.ResponseWriter, r *http.Request) {
 
 	statuses, err := p.server.AllScanStatusCounts(ctx, principal.Role, principal.ClassIDs)
 	if err != nil {
-		http.Error(w, "Gagal menghitung status scan.", http.StatusInternalServerError)
+		http.Error(w, "Gagal menghitung status pemindaian.", http.StatusInternalServerError)
 		return
 	}
 
 	events, err := p.server.AllScanEvents(ctx, principal.Role, principal.ClassIDs, statusFilter, classFilter, search)
 	if err != nil {
-		http.Error(w, "Gagal memuat log pemindaian.", http.StatusInternalServerError)
+		http.Error(w, "Gagal memuat riwayat pemindaian.", http.StatusInternalServerError)
 		return
 	}
 	activities, err := p.server.DashboardActivities(ctx, principal.Role, principal.UserID)
@@ -765,9 +789,9 @@ func (p *Partials) logs(w http.ResponseWriter, r *http.Request) {
 
 	if len(events) == 0 {
 		if filtered {
-			data.EmptyText = "Tidak ada log pemindaian yang cocok dengan filter."
+			data.EmptyText = "Tidak ada riwayat pemindaian yang cocok dengan pilihan ini."
 		} else {
-			data.EmptyText = "Belum ada log pemindaian."
+			data.EmptyText = "Belum ada riwayat pemindaian."
 		}
 	}
 

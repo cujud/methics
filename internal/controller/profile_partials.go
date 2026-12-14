@@ -111,7 +111,7 @@ func (p *Partials) changePassword(w http.ResponseWriter, r *http.Request) {
 			d.Password.Error = api.ProfileErrorMessage(err)
 			return
 		}
-		d.Password.Notice = "Password diganti. Gunakan password baru saat login berikutnya."
+		d.Password.Notice = "Kata sandi berhasil diganti. Gunakan kata sandi baru saat masuk berikutnya."
 	})
 }
 
@@ -168,7 +168,7 @@ func (p *Partials) deletePhoto(w http.ResponseWriter, r *http.Request) {
 		case !removed:
 			d.Photo.Notice = "Akun ini memang belum memiliki foto profil."
 		default:
-			d.Photo.Notice = "Foto profil dihapus dari akun dan penyimpanan S3."
+			d.Photo.Notice = "Foto profil berhasil dihapus."
 		}
 	})
 }

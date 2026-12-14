@@ -1,9 +1,9 @@
 {{define "laporan_fragment"}}
 <section class="student-summary wide" aria-label="Ringkasan laporan">
   <div class="summary-line"><span class="metric-icon"><i data-lucide="scan-face"></i></span><span><strong
-        id="reportVerified">{{.Summary.Verified}}</strong><small>Scan terverifikasi</small></span></div>
+        id="reportVerified">{{.Summary.Verified}}</strong><small>Absensi tercatat</small></span></div>
   <div class="summary-line"><span class="metric-icon orange"><i data-lucide="scan-search"></i></span><span><strong
-        id="reportReview">{{.Summary.Review}}</strong><small>Perlu ditinjau</small></span></div>
+        id="reportReview">{{.Summary.Review}}</strong><small>Perlu diperiksa</small></span></div>
   <div class="summary-line"><span class="metric-icon red"><i data-lucide="shield-x"></i></span><span><strong
         id="reportRejected">{{.Summary.Rejected}}</strong><small>Ditolak</small></span></div>
   <div class="summary-line"><span class="metric-icon blue"><i data-lucide="percent"></i></span><span><strong
@@ -13,8 +13,8 @@
   <article class="panel">
     <div class="panel-header">
       <div>
-        <h2 class="panel-title">Komposisi status scan</h2>
-        <p class="panel-caption">Distribusi hasil verifikasi wajah hari ini.</p>
+        <h2 class="panel-title">Ringkasan hasil pemindaian</h2>
+        <p class="panel-caption">Hasil pemeriksaan wajah hari ini.</p>
       </div>
     </div>
     <div class="dept-list" id="reportBreakdown">
@@ -25,7 +25,7 @@
         <div class="dept-track"><span style="width:{{.Percent}}%"></span></div>
       </div>
       {{else}}
-      <div class="role-note">Belum ada scan hari ini.</div>
+      <div class="role-note">Belum ada pemindaian hari ini.</div>
       {{end}}
     </div>
   </article>
@@ -44,7 +44,7 @@
         <div class="dept-track"><span style="width:{{.AttendanceRate}}%"></span></div>
       </div>
       {{else}}
-      <div class="role-note">Belum ada kelas dalam cakupan.</div>
+      <div class="role-note">Belum ada kelas untuk ditampilkan.</div>
       {{end}}
     </div>
   </article>
@@ -52,8 +52,8 @@
 <section class="panel activity">
   <div class="panel-header">
     <div>
-      <h2 class="panel-title">Riwayat scan terbaru</h2>
-      <p class="panel-caption">50 event terakhir dalam cakupan role.</p>
+      <h2 class="panel-title">Pemindaian terbaru</h2>
+      <p class="panel-caption">Menampilkan hingga 50 pemindaian terbaru dari kelas yang menjadi tanggung jawab akun Anda.</p>
     </div>
   </div>
   <div class="table-scroll">
@@ -64,7 +64,7 @@
           <th>Kelas</th>
           <th>Waktu</th>
           <th>Status</th>
-          <th>Keyakinan</th>
+          <th>Kecocokan wajah</th>
           <th>Perangkat</th>
           <th>Catatan</th>
         </tr>
@@ -82,11 +82,11 @@
           <td><span class="status {{statusClass .Status}}">{{if .Status}}{{.Status}}{{else}}-{{end}}</span></td>
           <td>{{confidence .Confidence}}</td>
           <td>{{if .DeviceID}}{{.DeviceID}}{{else}}-{{end}}</td>
-          <td>{{if .ReviewReason}}{{.ReviewReason}}{{else}}-{{end}}</td>
+          <td>{{reviewReason .ReviewReason}}</td>
         </tr>
         {{else}}
         <tr>
-          <td colspan="7">Belum ada riwayat scan.</td>
+          <td colspan="7">Belum ada riwayat pemindaian.</td>
         </tr>
         {{end}}
       </tbody>

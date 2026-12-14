@@ -199,29 +199,34 @@ func (s *Server) ChangePassword(ctx context.Context, userID, current, next, conf
 // ProfileErrorMessage memetakan error profil ke pesan UI.
 func ProfileErrorMessage(err error) string {
 	switch {
-	case errors.Is(err, ErrProfileName), errors.Is(err, ErrProfileNIDN), errors.Is(err, ErrProfileEmail),
-		errors.Is(err, ErrProfilePhone), errors.Is(err, ErrPhotoInvalid), errors.Is(err, ErrPasswordWrong),
-		errors.Is(err, ErrPasswordMismatch), errors.Is(err, ErrPasswordReuse):
-		return capitalize(err.Error()) + "."
+	case errors.Is(err, ErrProfileName):
+		return "Nama wajib diisi dan maksimal 120 karakter."
+	case errors.Is(err, ErrProfileNIDN):
+		return "NIDN harus berisi 10 angka."
+	case errors.Is(err, ErrProfileEmail):
+		return "Masukkan alamat email yang valid."
+	case errors.Is(err, ErrProfilePhone):
+		return "Nomor HP harus berisi 8–15 angka. Tanda + boleh ditambahkan di awal."
+	case errors.Is(err, ErrPhotoInvalid):
+		return "Pilih foto JPG atau PNG yang dapat dibuka."
+	case errors.Is(err, ErrPasswordWrong):
+		return "Kata sandi lama tidak sesuai."
+	case errors.Is(err, ErrPasswordMismatch):
+		return "Kata sandi baru dan ulangannya tidak sama."
+	case errors.Is(err, ErrPasswordReuse):
+		return "Kata sandi baru harus berbeda dari kata sandi lama."
 	case errors.Is(err, ErrPhotoTooLarge):
-		return "Foto melebihi 2 MB. Pilih foto yang lebih kecil."
+		return "Ukuran foto melebihi 2 MB. Pilih foto yang lebih kecil."
 	case errors.Is(err, ErrPhotoStorageDisabled):
-		return "Penyimpanan foto (S3) belum dikonfigurasi di server. Hubungi administrator."
+		return "Fitur unggah foto belum tersedia. Silakan hubungi administrator."
 	case errors.Is(err, ErrPhotoStorage):
-		return "Penyimpanan foto tidak dapat dihubungi. Foto belum tersimpan; coba lagi nanti."
+		return "Foto belum tersimpan. Periksa koneksi lalu coba lagi."
 	case errors.Is(err, ErrPasswordTooShort):
-		return fmt.Sprintf("Password baru minimal %d karakter.", store.MinPasswordLength)
+		return fmt.Sprintf("Kata sandi baru harus berisi minimal %d karakter.", store.MinPasswordLength)
 	case errors.Is(err, ErrMissingFields):
-		return "Isi password lama dan password baru."
+		return "Isi kata sandi lama dan kata sandi baru."
 	case errors.Is(err, mongo.ErrNoDocuments):
 		return "Akun tidak ditemukan atau sudah dinonaktifkan."
 	}
-	return "Perubahan gagal disimpan."
-}
-
-func capitalize(value string) string {
-	if value == "" {
-		return value
-	}
-	return strings.ToUpper(value[:1]) + value[1:]
+	return "Perubahan belum dapat disimpan. Coba lagi."
 }

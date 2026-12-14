@@ -4,13 +4,13 @@
 <div class="staff-layout">
   <form class="staff-form" hx-post="/partials/akses/lecturers" hx-target="#staffRegion" hx-swap="innerHTML"
     autocomplete="off">
-    <h3 class="staff-form-title"><i data-lucide="user-plus"></i>Buat akun dosen</h3>
-    <label class="field">Username<input name="username" required minlength="3" maxlength="32"
+    <h3 class="staff-form-title"><i data-lucide="user-plus"></i>Tambah akun dosen</h3>
+    <label class="field">Nama pengguna<input name="username" required minlength="3" maxlength="32"
         pattern="[A-Za-z0-9._\-]+" placeholder="mis. rina.wibowo" value="{{.Form.Username}}"
         autocomplete="off"></label>
     <label class="field">Nama tampilan<input name="displayName" required maxlength="120"
         placeholder="Dr. Rina Wibowo" value="{{.Form.DisplayName}}"></label>
-    <label class="field">Password<input name="password" type="password" required minlength="{{.MinPassword}}"
+    <label class="field">Kata sandi<input name="password" type="password" required minlength="{{.MinPassword}}"
         placeholder="Minimal {{.MinPassword}} karakter" autocomplete="new-password"></label>
     <fieldset class="field class-picks">
       <legend>Kelas yang diampu</legend>
@@ -28,8 +28,8 @@
       <thead>
         <tr>
           <th>Nama</th>
-          <th>Username</th>
-          <th>Role</th>
+          <th>Nama pengguna</th>
+          <th>Jenis akun</th>
           <th>Kelas</th>
           <th>Aksi</th>
         </tr>
@@ -50,7 +50,7 @@
             {{if eq .Role "dosen"}}
             <button class="button danger" type="button" hx-delete="/partials/akses/staff/{{.ID}}"
               hx-target="#staffRegion" hx-swap="innerHTML"
-              hx-confirm="Hapus akun dosen {{.Username}}? Dosen ini langsung keluar dan tidak bisa login lagi.">
+              hx-confirm="Hapus akun dosen {{.Username}}? Dosen tersebut akan langsung keluar dan tidak dapat masuk lagi.">
               <i data-lucide="trash-2"></i>Hapus</button>
             {{else}}-{{end}}
           </td>

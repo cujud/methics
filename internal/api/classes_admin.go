@@ -201,13 +201,13 @@ func containsClassID(classIDs []string, classID string) bool {
 func ClassManagementErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, ErrInvalidClassID):
-		return "ID kelas harus 2–32 karakter: huruf, angka, dan tanda hubung; nama kelas maksimal 120 karakter."
+		return "Kode kelas harus berisi 2–32 karakter berupa huruf, angka, atau tanda hubung. Nama kelas maksimal 120 karakter."
 	case errors.Is(err, ErrClassExists):
-		return "ID kelas sudah digunakan."
+		return "Kode kelas sudah digunakan."
 	case errors.Is(err, ErrClassNotFound):
 		return "Kelas tidak ditemukan."
 	case errors.Is(err, ErrClassInUse):
-		return "Kelas tidak dapat dihapus karena masih digunakan oleh mahasiswa, perangkat, riwayat, atau akun staf lain."
+		return "Kelas belum dapat dihapus karena masih digunakan oleh mahasiswa, jadwal, perangkat, atau dosen."
 	case errors.Is(err, ErrClassForbidden):
 		return "Anda tidak memiliki izin untuk mengelola kelas ini."
 	default:

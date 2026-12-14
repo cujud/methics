@@ -90,15 +90,15 @@ func describeActivity(method, path string) (resource, action string) {
 	switch {
 	case strings.Contains(path, "/face-template"):
 		if method == http.MethodDelete {
-			return "Template wajah", "Menghapus template wajah"
+			return "Data wajah", "Menghapus data wajah"
 		}
-		return "Template wajah", "Merekam template wajah"
+		return "Data wajah", "Mendaftarkan data wajah"
 	case strings.Contains(path, "/face/models/download"):
 		return "Model wajah", "Mengunduh model wajah"
 	case strings.Contains(path, "/face/models/switch"):
 		return "Model wajah", "Mengganti model wajah"
 	case strings.Contains(path, "/schedules/") && strings.Contains(path, "/reschedule"):
-		return "Jadwal", "Menjadwalkan ulang jadwal"
+		return "Jadwal", "Mengubah tanggal pertemuan"
 	case strings.Contains(path, "/mobile-account"):
 		if method == http.MethodDelete {
 			return "Akun mahasiswa", "Menonaktifkan akun mahasiswa"
@@ -124,7 +124,7 @@ func describeActivity(method, path string) (resource, action string) {
 	case strings.Contains(path, "/profil"):
 		resource = "Profil"
 	default:
-		resource = "Dashboard"
+		resource = "Ringkasan"
 	}
 
 	switch method {

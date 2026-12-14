@@ -1,21 +1,21 @@
 {{define "content"}}
 <section class="page-heading">
-  <div><p class="eyebrow">Aktivitas sistem</p><h1>Logs</h1><p class="page-subtitle">Riwayat aksi di dashboard dan seluruh pemindaian, termasuk hasil verifikasi serta statusnya.</p></div>
+  <div><p class="eyebrow">Riwayat kegiatan</p><h1>Aktivitas</h1><p class="page-subtitle">Catatan perubahan di dashboard dan pemindaian absensi.</p></div>
   <div class="heading-actions"><button class="button" id="printReport" type="button"><i data-lucide="printer"></i>Cetak</button></div>
 </section>
-<section class="student-summary wide" id="logsSummary" aria-label="Ringkasan log pemindaian">
+<section class="student-summary wide" id="logsSummary" aria-label="Ringkasan aktivitas pemindaian">
   <div class="summary-line"><span class="metric-icon"><i data-lucide="scan-face"></i></span><span><strong id="logTotal">-</strong><small>Total pemindaian</small></span></div>
-  <div class="summary-line"><span class="metric-icon"><i data-lucide="circle-check-big"></i></span><span><strong id="logVerified">-</strong><small>Terverifikasi</small></span></div>
-  <div class="summary-line"><span class="metric-icon orange"><i data-lucide="scan-search"></i></span><span><strong id="logReview">-</strong><small>Perlu ditinjau</small></span></div>
+  <div class="summary-line"><span class="metric-icon"><i data-lucide="circle-check-big"></i></span><span><strong id="logVerified">-</strong><small>Absensi tercatat</small></span></div>
+  <div class="summary-line"><span class="metric-icon orange"><i data-lucide="scan-search"></i></span><span><strong id="logReview">-</strong><small>Perlu diperiksa</small></span></div>
   <div class="summary-line"><span class="metric-icon red"><i data-lucide="shield-x"></i></span><span><strong id="logRejected">-</strong><small>Ditolak</small></span></div>
 </section>
 <section class="panel">
   <div class="panel-header logs-panel-header">
-    <div><h2 class="panel-title">Riwayat pemindaian</h2><p class="panel-caption">200 event terbaru dalam cakupan role. Filter diproses di server.</p></div>
+    <div><h2 class="panel-title">Riwayat pemindaian</h2><p class="panel-caption">Hingga 200 catatan terbaru. Administrator melihat semua kegiatan; dosen melihat kegiatan akunnya sendiri.</p></div>
     <form class="view-tools" id="logFilters"
           hx-get="/partials/logs" hx-target="#logsRegion" hx-swap="innerHTML"
           hx-trigger="load, every 15s, keyup changed delay:300ms, change">
-      <label class="search"><i data-lucide="search"></i><input id="logSearch" name="q" type="search" placeholder="Cari nama atau NIM..." aria-label="Cari log"></label>
+      <label class="search"><i data-lucide="search"></i><input id="logSearch" name="q" type="search" placeholder="Cari nama atau NIM..." aria-label="Cari aktivitas"></label>
       <label class="select-wrap"><select id="logStatus" name="status" aria-label="Filter status">
         <option value="all">Semua status</option>
         <option value="Hadir">Hadir</option>
@@ -29,7 +29,7 @@
     </form>
   </div>
   <div id="logsRegion" aria-live="polite">
-    <div class="role-note" style="padding:18px 4px">Memuat log pemindaian...</div>
+    <div class="role-note" style="padding:18px 4px">Memuat riwayat pemindaian...</div>
   </div>
 </section>
 {{end}}

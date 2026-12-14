@@ -50,7 +50,7 @@
 
   const startCamera = async () => {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setStatus('Kamera memerlukan koneksi HTTPS dan browser yang mendukung kamera.', 'error');
+      setStatus('Kamera memerlukan halaman yang aman (HTTPS) dan browser versi terbaru.', 'error');
       return;
     }
     try {
@@ -162,7 +162,7 @@
       return;
     }
     camera.classList.remove('capturing');
-    setStatus('Memverifikasi wajah…');
+    setStatus('Memeriksa wajah…');
 
     try {
       const response = await fetch('/absen', {
@@ -180,7 +180,7 @@
       }
       setStatus(errorMessage(response, body), 'error');
     } catch {
-      setStatus('Tidak dapat terhubung ke server. Periksa koneksi internet, lalu coba lagi.', 'error');
+      setStatus('Tidak dapat terhubung. Periksa koneksi internet, lalu coba lagi.', 'error');
     } finally {
       busy = false;
       if (!finished) {

@@ -33,7 +33,7 @@ func TestLogsFragmentRendersDashboardActivities(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, expected := range []string{"Aktivitas dashboard", "Admin", "Menambahkan mahasiswa", "Mahasiswa", "201"} {
+	for _, expected := range []string{"Perubahan di dashboard", "Admin", "Menambahkan mahasiswa", "Mahasiswa", "Berhasil"} {
 		if !strings.Contains(output.String(), expected) {
 			t.Errorf("logs fragment does not contain %q", expected)
 		}
@@ -115,11 +115,33 @@ func TestMahasiswaEnrollmentActionsRemainAvailable(t *testing.T) {
 	}
 
 	enrolled := render(true)
-	if !strings.Contains(enrolled, "Enroll ulang") || !strings.Contains(enrolled, `hx-delete="/partials/mahasiswa/241011001/face-template"`) {
+	if !strings.Contains(enrolled, "Siap untuk absensi") ||
+		!strings.Contains(enrolled, "Perbarui data wajah") ||
+		!strings.Contains(enrolled, `hx-delete="/partials/mahasiswa/241011001/face-template"`) {
 		t.Fatal("enrolled student should offer both reenrollment and enrollment deletion")
 	}
 	notEnrolled := render(false)
-	if !strings.Contains(notEnrolled, "Enroll wajah") || strings.Contains(notEnrolled, `hx-delete="/partials/mahasiswa/241011001/face-template"`) {
+	if !strings.Contains(notEnrolled, "Belum didaftarkan") ||
+		!strings.Contains(notEnrolled, "Daftarkan wajah") ||
+		strings.Contains(notEnrolled, `hx-delete="/partials/mahasiswa/241011001/face-template"`) {
 		t.Fatal("unenrolled student should offer enrollment without the delete action")
+	}
+}
+
+func TestUserFacingScanLabels(t *testing.T) {
+	if got := formatConfidence(0.9876); got != "98.8%" {
+		t.Errorf("formatConfidence() = %q, want %q", got, "98.8%")
+	}
+	for _, test := range []struct {
+		reason string
+		want   string
+	}{
+		{reason: "face_no_match", want: "Wajah belum dikenali."},
+		{reason: "attendance_already_exists", want: "Absensi untuk pertemuan ini sudah tercatat."},
+		{reason: "internal_reason_code", want: "Perlu pemeriksaan lebih lanjut."},
+	} {
+		if got := reviewReasonLabel(test.reason); got != test.want {
+			t.Errorf("reviewReasonLabel(%q) = %q, want %q", test.reason, got, test.want)
+		}
 	}
 }
